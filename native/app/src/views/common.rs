@@ -124,28 +124,18 @@ pub fn empty_state<'a>(
     container(c).center_x(Length::Fill).padding([64, 0]).into()
 }
 
-/// Wraps a vertical page `scrollable` so its thumb stays inside the panel's rounded corners.
-///
-/// The panel clips rectangularly, so a thumb at the very top or bottom of the track would poke
-/// out past the curve (radius 28). Inset the track from both ends and from the right edge.
+/// Wraps a vertical page `scrollable`: smooth wheel scrolling, and iced's rail hidden in favour
+/// of the panel-wide one ([`crate::widgets::page_bar`]), which finds it by its id.
 pub fn inset_scroll<'a>(
     scroll: scrollable::Scrollable<'a, Message>,
-    p: Palette,
+    _p: Palette,
 ) -> Element<'a, Message> {
     let scroll = scroll
-        .direction(scrollable::Direction::Vertical(
-            scrollable::Scrollbar::new()
-                .width(10)
-                .scroller_width(10)
-                .margin(4),
-        ))
-        .style(styles::scrollbar(p))
-        .height(Length::Fill);
-    container(crate::widgets::smooth::smooth(scroll))
-        .padding([14, 0])
+        .id(crate::widgets::page_bar::PAGE_SCROLL)
+        .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::hidden()))
         .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        .height(Length::Fill);
+    crate::widgets::smooth::smooth(scroll)
 }
 
 /// The standard scrolling page body (`.library`).

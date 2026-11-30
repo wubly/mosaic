@@ -1855,7 +1855,7 @@ impl App {
                     0.0
                 )),
         ];
-        let main = container(content)
+        let main = container(crate::widgets::page_bar::page_bar(content, p.on_surface))
             .width(Length::Fill)
             .height(Length::Fill)
             .clip(true)

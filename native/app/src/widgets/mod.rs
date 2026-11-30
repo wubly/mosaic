@@ -5,6 +5,7 @@ pub mod skeleton;
 pub mod gain_slider;
 pub mod icon;
 pub mod logo;
+pub mod page_bar;
 pub mod rail;
 pub mod resizer;
 pub mod smooth;
