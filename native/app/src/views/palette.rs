@@ -86,6 +86,26 @@ pub fn actions(eq_on: bool) -> Vec<(Action, String, Icon)> {
             Icon::QueueMusic,
         ),
         (
+            Action::Go(View::SoundCloud),
+            "Go to SoundCloud".into(),
+            Icon::GraphicEq,
+        ),
+        (
+            Action::Go(View::Spotify),
+            "Go to Spotify".into(),
+            Icon::Album,
+        ),
+        (
+            Action::Go(View::YouTube),
+            "Go to YouTube Music".into(),
+            Icon::PlayArrow,
+        ),
+        (
+            Action::Go(View::Monochrome),
+            "Go to Monochrome".into(),
+            Icon::MusicNote,
+        ),
+        (
             Action::Go(View::Settings),
             "Open Settings".into(),
             Icon::Settings,
@@ -121,6 +141,17 @@ pub fn actions(eq_on: bool) -> Vec<(Action, String, Icon)> {
     ]
 }
 
+/// Short names people type for a provider ("go to sc", "yt").
+fn aliases(a: Action) -> &'static [&'static str] {
+    match a {
+        Action::Go(View::SoundCloud) => &["sc", "go to sc"],
+        Action::Go(View::YouTube) => &["yt", "go to yt", "youtube", "go to youtube"],
+        Action::Go(View::Spotify) => &["go to sp"],
+        Action::Go(View::Monochrome) => &["mono", "go to mono"],
+        _ => &[],
+    }
+}
+
 /// Tracks first, then matching actions, then a web search entry; at most ten.
 pub fn build_items(
     query: &str,
@@ -130,7 +161,11 @@ pub fn build_items(
     let s = query.trim().to_lowercase();
     let acts = actions
         .into_iter()
-        .filter(|(_, label, _)| s.is_empty() || label.to_lowercase().contains(&s))
+        .filter(|(a, label, _)| {
+            s.is_empty()
+                || label.to_lowercase().contains(&s)
+                || aliases(*a).iter().any(|k| k.starts_with(&s))
+        })
         .map(|(a, l, i)| Item::Action(a, l, i));
     let mut seen = std::collections::HashSet::new();
     let trk: Vec<Item> = if s.chars().count() > 1 {

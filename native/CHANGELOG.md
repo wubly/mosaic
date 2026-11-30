@@ -21,3 +21,4 @@
 - adjusted scrollbar on main panel to not look awkward.
 - fixed misaligned letters on search suggestions
 - fixed fade transition not respecting rounded corners on the main panel
+- added "go to (provider)" command pallete options.

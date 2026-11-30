@@ -68,15 +68,3 @@ Windows release builds use the GUI subsystem, so CLI output only shows in debug 
 - When you deliberately deviate from the spec or from established behaviour, add a one-line `Mn:` / version-prefixed
   entry to `native/DECISIONS.md`.
 - Commit subjects are short and prefixed by area, e.g. `native: …`, `ui: …`.
-
-## Changelog and releases
-
-- `native/CHANGELOG.md` is the user's voice and doubles as the release notes. Don't write or rewrite it unless asked.
-  When asked to add entries, match the existing style (lowercase, casual, one short `- ` line per user-visible change)
-  and only append; never reword or reorder existing lines.
-- Don't choose a minor/major version bump yourself; the maintainer decides. A bump must update together:
-  `[workspace.package] version` in `native/Cargo.toml`, the path-dependency versions in `app/Cargo.toml` and
-  `crates/services/Cargo.toml`, `Cargo.lock` (`cargo update -w`), the tag example in `native/README.md`, the
-  `<release>` entry in `packaging/linux/app.mosaic.player.metainfo.xml`, and the `## <version>` heading in the changelog.
-- Releases are cut by pushing a `v<version>` tag matching the workspace version; `.github/workflows/release.yml`
-  builds and publishes everything. Don't push tags or commit unless asked.
