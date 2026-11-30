@@ -19,4 +19,4 @@
 - long song titles on cards dont show half of a third line anymore
 - the name field in onboarding is focused so you can just type
 - adjusted scrollbar on main panel to not look awkward.
-- fixec misaligned letters on search suggestions
+- fixed misaligned letters on search suggestions
