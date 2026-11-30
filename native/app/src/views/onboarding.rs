@@ -128,16 +128,17 @@ impl App {
         match msg {
             Msg::Next => {
                 o.step = (o.step + 1).min(STEPS - 1);
-                Task::none()
+                focus_name(o.step)
             }
             Msg::Back => {
                 o.step = o.step.saturating_sub(1);
+                let focus = focus_name(o.step);
                 self.ui.import.run += 1;
                 self.ui.import = crate::views::import::State {
                     run: self.ui.import.run,
                     ..Default::default()
                 };
-                Task::none()
+                focus
             }
             Msg::Name(n) => {
                 o.name = n;
@@ -298,6 +299,7 @@ impl App {
         p: Palette,
     ) -> Element<'a, Message> {
         text_input(placeholder, value)
+            .id(NAME_ID)
             .on_input(on_input)
             .on_submit(on_submit)
             .size(size)
@@ -538,6 +540,20 @@ impl App {
                 }),
         ]
         .into()
+    }
+}
+
+/// The name field (the only underlined input), focused when its step comes up so typing just
+/// works.
+const NAME_ID: &str = "onboarding-name";
+/// The step that asks for a name.
+const NAME_STEP: usize = 1;
+
+fn focus_name(step: usize) -> Task<Message> {
+    if step == NAME_STEP {
+        iced::widget::operation::focus(NAME_ID)
+    } else {
+        Task::none()
     }
 }
 

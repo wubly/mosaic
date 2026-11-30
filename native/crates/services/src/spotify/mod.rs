@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod connect;
 pub mod embed;
 pub mod import;
 pub mod library;

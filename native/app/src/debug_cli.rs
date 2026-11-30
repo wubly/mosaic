@@ -278,6 +278,24 @@ async fn dispatch(dirs: Dirs, cmd: &[String]) -> Result<()> {
                 println!("  [{}]", al.name);
             }
         }
+        "sp-devices" => {
+            for d in services.spotify_devices().await? {
+                println!(
+                    "{}	{}	active={}	volume={:?}	restricted={}",
+                    d.name, d.kind, d.active, d.volume, d.restricted
+                );
+            }
+            match services.spotify_player().await? {
+                Some(p) => println!(
+                    "playing={} on {:?}: {:?} at {}ms",
+                    p.playing,
+                    p.device.map(|d| d.name),
+                    p.track.map(|t| format!("{} - {}", t.artist, t.title)),
+                    p.progress_ms
+                ),
+                None => println!("no active device"),
+            }
+        }
         "sp-raw" => {
             let q: Vec<(&str, String)> = cmd[2..]
                 .iter()

@@ -119,6 +119,10 @@ pub enum PlayerInput {
     Next,
     Prev,
     Stop,
+    /// Lets go of the playing track because another device carries on with it (Spotify
+    /// Connect): the deck pauses and forgets it, and the next Toggle loads it again where it
+    /// was. Engine events still out for it are ignored.
+    Release,
     /// Absolute source seconds.
     Seek(f64),
     SetVolume(f64),
@@ -329,6 +333,7 @@ impl PlayerController {
             PlayerInput::Next => self.step(1, false, false, now, fx),
             PlayerInput::Prev => self.step(-1, false, false, now, fx),
             PlayerInput::Stop => fx.push(Effect::Engine(Command::Pause { deck: self.active })),
+            PlayerInput::Release => self.release(fx),
             PlayerInput::Seek(secs) => self.seek(secs, fx),
             PlayerInput::SetVolume(v) => {
                 self.settings.volume = v;
@@ -506,6 +511,19 @@ impl PlayerController {
         if old.presence != s.presence {
             fx.push(Effect::PresenceEnabled(s.presence));
         }
+    }
+
+    fn release(&mut self, fx: &mut Vec<Effect>) {
+        if self.track.is_none() {
+            return;
+        }
+        fx.push(Effect::Engine(Command::Pause { deck: self.active }));
+        self.gen += 1;
+        self.resume_at = self.time.current;
+        self.loaded = false;
+        self.loading = false;
+        self.playing = false;
+        self.pending = Pending::None;
     }
 
     fn seek(&mut self, secs: f64, fx: &mut Vec<Effect>) {

@@ -1303,3 +1303,29 @@ fn skipping_forward_with_nothing_next_asks_spotify() {
     let fx = h.send(PlayerInput::Next);
     assert!(fx.iter().any(|e| matches!(e, Effect::SpotifySkip)));
 }
+
+#[test]
+fn release_hands_off_and_toggle_reloads_where_it_was() {
+    let mut h = Harness::new();
+    h.start(&sc(1), &list(&[1, 2]));
+    h.position(42.0);
+    let old_gen = h.c.gen;
+    let fx = h.send(PlayerInput::Release);
+    assert!(has_cmd(&fx, |c| matches!(c, Command::Pause { .. })));
+    assert!(!h.c.playing && !h.c.loading);
+    // The released deck's late events change nothing.
+    let deck = h.c.active;
+    h.send(PlayerInput::Engine(Event::Ended { deck, gen: old_gen }));
+    assert_eq!(h.c.queue.index, 0, "a late end doesn't advance the queue");
+    assert_eq!(h.c.time.current, 42.0);
+    // Playing again here loads the same track at the same place.
+    let fx = h.send(PlayerInput::Toggle);
+    match &fx[..] {
+        [.., Effect::ResolveStream { track, seek_to, .. }]
+        | [Effect::ResolveStream { track, seek_to, .. }, ..] => {
+            assert_eq!(track.id, sc(1).id);
+            assert_eq!(*seek_to, 42.0);
+        }
+        other => panic!("expected a reload, got {other:?}"),
+    }
+}

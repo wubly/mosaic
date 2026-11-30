@@ -18,6 +18,40 @@ pub const TRIM_EVERY: Duration = Duration::from_secs(20);
 
 pub type Key = (String, u32);
 
+type Wake = (
+    tokio::sync::mpsc::UnboundedSender<()>,
+    std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<()>>>,
+);
+
+/// Wakes the app when `view` asks for artwork. Without it a request made while drawing waited
+/// for the next event of any kind (a mouse move), so covers that came in with search results
+/// stayed placeholders until the pointer moved.
+static WAKE: std::sync::OnceLock<Wake> = std::sync::OnceLock::new();
+
+fn wake() -> &'static Wake {
+    WAKE.get_or_init(|| {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        (tx, std::sync::Mutex::new(Some(rx)))
+    })
+}
+
+/// A message stream that fires whenever `view` asked for artwork (for a subscription).
+pub fn requests() -> impl iced::futures::Stream<Item = ()> {
+    use iced::futures::SinkExt;
+    iced::stream::channel(8, async |mut output| {
+        let Some(mut rx) = wake().1.lock().ok().and_then(|mut r| r.take()) else {
+            return std::future::pending::<()>().await;
+        };
+        while rx.recv().await.is_some() {
+            // Several requests in one draw need one wake-up.
+            while rx.try_recv().is_ok() {}
+            if output.send(()).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
 struct Entry {
     handle: Handle,
     loaded: Instant,
@@ -60,8 +94,19 @@ impl ImageCache {
             None => {
                 if self.requested.borrow_mut().insert(key.clone()) {
                     self.wanted.borrow_mut().push(key);
+                    let _ = wake().0.send(());
                 }
-                None
+                // While this size loads, the same picture at another size stands in (the
+                // player bar's thumbnail for Now Playing's cover), so it doesn't flash to a
+                // placeholder.
+                self.ready
+                    .iter()
+                    .filter(|((s, _), _)| s == src)
+                    .max_by_key(|((_, px), _)| *px)
+                    .map(|(_, e)| {
+                        e.used.set(now);
+                        (e.handle.clone(), 1.0)
+                    })
             }
         }
     }

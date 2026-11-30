@@ -106,6 +106,11 @@ impl WebPlayer {
         }
     }
 
+    /// The Spotify Connect device id the page registered, once it's ready.
+    pub fn device_id(&self) -> Option<String> {
+        self.shared.device.lock().ok().and_then(|d| d.clone())
+    }
+
     pub fn alive(&self) -> bool {
         self.shared.alive.load(Ordering::SeqCst)
     }

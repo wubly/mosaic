@@ -61,13 +61,81 @@ impl App {
         tabs(view).first().map_or(Tab::Home, |(t, _)| *t)
     }
 
-    /// Picking a sub-tab. A search tab searches its own service, carrying over what was typed.
+    /// Picking a sub-tab shows that tab's own page: an artist/album page or search results
+    /// covering it are put away, the way picking a tab does everywhere else.
     pub(crate) fn on_platform_tab(&mut self, view: View, tab: Tab) -> Task<Message> {
         self.ui.platform_tabs.insert(view, tab);
-        self.catalog_close(view);
+        self.close_pages(view);
+        self.clear_query();
         self.ui.scroll.0 = 0.0;
         self.page_transition();
         self.platform_entered(view)
+    }
+
+    /// Puts away every page opened on top of `view` (catalog pages, Spotify's own album and
+    /// artist pages, an open YouTube playlist, an open Library playlist).
+    pub(crate) fn close_pages(&mut self, view: View) {
+        self.catalog_close(view);
+        match view {
+            View::Spotify => self.ui.spotify.stack.truncate(1),
+            View::YouTube => self.ui.youtube.open = None,
+            View::Library | View::Playlists => {
+                self.ui.library.open = None;
+                self.ui.library.editing = None;
+            }
+            _ => {}
+        }
+    }
+
+    /// Empties the search box without moving focus into it.
+    pub(crate) fn close_suggestions(&mut self) {
+        self.ui.discover.suggest_open = false;
+    }
+
+    pub(crate) fn clear_query(&mut self) {
+        if !self.ui.discover.query.is_empty() {
+            self.ui.discover.query.clear();
+            self.ui.discover.suggestions = (String::new(), Vec::new());
+            self.ui.discover.seq += 1;
+            self.ui.discover.found = Default::default();
+            self.ui.discover.busy = false;
+            self.ui.discover.sp_busy = false;
+            self.ui.spotify.search = Default::default();
+        }
+    }
+
+    /// The rail item of the page already on screen was picked again: back to that section's
+    /// home (its first tab, nothing opened on it, no search).
+    pub(crate) fn reselect(&mut self, view: View) {
+        self.close_pages(view);
+        if view == View::Discover || is_platform(view) {
+            self.clear_query();
+        }
+        if tabs(view).len() > 1 {
+            self.ui.platform_tabs.remove(&view);
+        }
+    }
+
+    /// One step back on the page on screen: out of an opened page first, then out of a
+    /// search. `None` when there's nothing to step back from.
+    pub(crate) fn step_back(&mut self) -> Option<Task<Message>> {
+        let view = self.view_kind();
+        if self.catalog_page(view).is_some() {
+            return Some(self.on_catalog(super::catalog::Msg::Back));
+        }
+        if view == View::Spotify && self.ui.spotify.stack.len() > 1 {
+            return Some(self.on_spotify(super::spotify::Msg::Back));
+        }
+        if view == View::YouTube && self.ui.youtube.open.is_some() {
+            return Some(self.on_youtube(super::youtube::Msg::Back));
+        }
+        if matches!(view, View::Library | View::Playlists) && self.ui.library.open.is_some() {
+            return Some(self.on_library(super::library::Msg::Back));
+        }
+        if !self.ui.discover.query.is_empty() {
+            return Some(self.on_discover(super::discover::Msg::Clear));
+        }
+        None
     }
 
     /// Called when a platform view (or one of its tabs) comes up. Its search bar searches this
@@ -148,6 +216,9 @@ impl App {
             _ if self.catalog_page(view).is_some() => {
                 self.catalog_view(self.catalog_page(view).expect("checked"), p)
             }
+            // A page opened from the results covers them; Back returns to them.
+            (View::Spotify, _) if self.ui.spotify.stack.len() > 1 => self.spotify_view(p),
+            (View::YouTube, _) if self.ui.youtube.open.is_some() => self.youtube_view(p),
             _ if self.searching(view) => {
                 self.discover_page(Mode::Search(service(view).unwrap_or_default()), p)
             }

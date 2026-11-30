@@ -258,7 +258,12 @@ impl App {
     }
 
     pub(crate) fn spotify_go(&mut self, route: Route) -> Task<Message> {
+        self.close_suggestions();
         self.ui.view = Some(crate::widgets::rail::View::Spotify);
+        self.ui.platform_tabs.insert(
+            crate::widgets::rail::View::Spotify,
+            super::platform::Tab::Home,
+        );
         self.ui.now_playing = false;
         self.ui.scroll.0 = 0.0;
         self.retarget_rail();

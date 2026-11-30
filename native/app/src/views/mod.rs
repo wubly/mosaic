@@ -1,5 +1,6 @@
 pub mod catalog;
 pub mod common;
+pub mod connect;
 pub mod discover;
 pub mod import;
 pub mod library;

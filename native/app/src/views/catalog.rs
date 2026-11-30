@@ -121,6 +121,7 @@ impl App {
     pub(crate) fn on_catalog(&mut self, msg: Msg) -> Task<Message> {
         match msg {
             Msg::Open(card) => {
+                self.close_suggestions();
                 if card.source == Source::Spotify {
                     let route = match card.kind {
                         CardKind::Artist => Route::Artist(card.id),

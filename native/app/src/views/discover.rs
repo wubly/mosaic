@@ -91,6 +91,9 @@ pub enum Msg {
 pub struct State {
     pub query: String,
     pub service: SearchService,
+    /// The service picked in Home's own dropdown. Service tabs search their own service, so
+    /// visiting one mustn't change what Home searches.
+    pub home_service: SearchService,
     /// Songs, artists, albums and playlists from the picked service (Spotify's are kept with
     /// the Spotify section, `ui.spotify.search`).
     pub found: Found,
@@ -108,6 +111,9 @@ pub struct State {
     pub more_busy: bool,
     /// Completions of the query being typed, and the query they're for.
     pub suggestions: (String, Vec<String>),
+    /// Completions show while typing; Enter, picking one, or opening a result puts them away
+    /// until the next keystroke.
+    pub suggest_open: bool,
 }
 
 impl Default for State {
@@ -115,6 +121,7 @@ impl Default for State {
         State {
             query: String::new(),
             service: SearchService::default(),
+            home_service: SearchService::default(),
             found: Found::default(),
             busy: false,
             sp_busy: false,
@@ -126,6 +133,7 @@ impl Default for State {
             more: (None, Vec::new()),
             more_busy: false,
             suggestions: (String::new(), Vec::new()),
+            suggest_open: false,
         }
     }
 }
@@ -192,9 +200,11 @@ impl App {
         match msg {
             Msg::Query(q) => {
                 self.ui.discover.query = q;
+                self.ui.discover.suggest_open = true;
                 let view = self.view_kind();
                 if !self.ui.discover.query.trim().is_empty() {
-                    self.catalog_close(view);
+                    // Typing shows results in place of whatever page was open.
+                    self.close_pages(view);
                     self.ui
                         .platform_tabs
                         .retain(|v, t| *v != view || *t != super::platform::Tab::Account);
@@ -244,6 +254,7 @@ impl App {
             }
             Msg::Suggest(q) => {
                 self.ui.discover.query = q;
+                self.ui.discover.suggest_open = false;
                 self.ui.discover.suggestions = (String::new(), Vec::new());
                 self.ui.discover.seq += 1;
                 self.run_search()
@@ -256,6 +267,7 @@ impl App {
                 self.run_search()
             }
             Msg::Submit => {
+                self.ui.discover.suggest_open = false;
                 if self.ui.discover.query.trim().is_empty() {
                     return Task::none();
                 }
@@ -270,6 +282,9 @@ impl App {
             }
             Msg::Service(service) => {
                 self.ui.discover.service = service;
+                if self.view_kind() == crate::widgets::rail::View::Discover {
+                    self.ui.discover.home_service = service;
+                }
                 self.ui.discover.seq += 1;
                 self.ui.discover.error.clear();
                 if self.ui.discover.query.trim().chars().count() > 1 {
@@ -414,19 +429,43 @@ impl App {
         )
     }
 
+    /// Home came up: it searches the service picked in its own dropdown, whatever service tab
+    /// was visited last.
+    pub(crate) fn home_entered(&mut self) -> Task<Message> {
+        let home = self.ui.discover.home_service;
+        if self.ui.discover.service == home {
+            return Task::none();
+        }
+        self.on_discover(Msg::Service(home))
+    }
+
     /// Opens Discover with a search term (command palette, `/`).
     pub(crate) fn start_search(&mut self, q: String) -> Task<Message> {
+        use crate::widgets::rail::View;
+        // On This device, `/` goes to its own filter.
+        if q.is_empty() && self.view_kind() == View::Local {
+            return iced::widget::operation::focus(super::local::FILTER_ID);
+        }
         // A service's own page has its own search bar; anywhere else, Home's.
+        let mut entered = Task::none();
         if !super::platform::is_platform(self.view_kind()) {
-            self.ui.view = Some(crate::widgets::rail::View::Discover);
+            if self.view_kind() != View::Discover {
+                self.ui.view = Some(View::Discover);
+                self.ui.scroll.0 = 0.0;
+                self.page_transition();
+            }
+            // Out of an album page opened on Home, so the results show.
+            self.catalog_close(View::Discover);
+            entered = self.home_entered();
         }
         self.retarget_rail();
         self.ui.now_playing = false;
         let focus = iced::widget::operation::focus(SEARCH_ID);
         if q.is_empty() {
-            return focus;
+            return Task::batch([entered, focus]);
         }
         Task::batch([
+            entered,
             self.on_discover(Msg::Query(q)),
             self.on_discover(Msg::Submit),
             focus,
@@ -584,7 +623,7 @@ impl App {
             ..iced::Font::with_name("Roboto Flex")
         };
         let d = &self.ui.discover;
-        if d.query.trim().is_empty() {
+        if d.query.trim().is_empty() || !d.suggest_open {
             return Space::new().height(0).into();
         }
         let typed = d.query.trim().to_lowercase();

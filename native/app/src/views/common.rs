@@ -302,6 +302,7 @@ impl App {
             ("pres-lyrics", lyrics_open),
             ("pres-menu", self.ui.menu.is_some()),
             ("pres-tune", self.ui.tune.is_some()),
+            ("pres-connect", self.ui.connect.picker),
             ("pres-picker", self.ui.lyrics.picker.is_some()),
         ];
         for (key, open) in states {

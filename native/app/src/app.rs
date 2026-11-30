@@ -74,6 +74,8 @@ pub enum Message {
     Spotify(crate::views::spotify::Msg),
     Youtube(crate::views::youtube::Msg),
     Catalog(crate::views::catalog::Msg),
+    /// Spotify Connect: the device picker and controlling another device.
+    Connect(crate::views::connect::Msg),
     /// Open the playing track's artist page (the artist name in the player bar).
     GoPlayingArtist,
     Import(crate::views::import::Msg),
@@ -98,6 +100,8 @@ pub enum Message {
     ToggleLike,
     OpenNowPlaying,
     ToggleMini,
+    /// Whether the window was maximized when the mini player took over.
+    MiniFromMaximized(bool),
     ToggleLyrics,
     Tune(crate::views::tune::Msg),
     External(External),
@@ -156,6 +160,7 @@ pub(crate) struct Ui {
     pub(crate) palette_open: bool,
     pub(crate) now_playing: bool,
     pub(crate) mini: bool,
+    pub(crate) mini_from_max: bool,
     pub(crate) tune: Option<crate::views::tune::Tab>,
     /// The tab shown while the popover animates closed.
     pub(crate) tune_last: crate::views::tune::Tab,
@@ -174,6 +179,7 @@ pub(crate) struct Ui {
     pub(crate) youtube: crate::views::youtube::State,
     /// Artist, album and playlist pages opened from search or a library.
     pub(crate) catalog: crate::views::catalog::State,
+    pub(crate) connect: crate::views::connect::State,
     pub(crate) import: crate::views::import::State,
     pub(crate) lyrics: crate::views::lyrics::State,
     pub(crate) library: crate::views::library::State,
@@ -518,6 +524,7 @@ impl App {
         self.page_transition();
         match view {
             v if crate::views::platform::is_platform(v) => self.platform_entered(v),
+            View::Discover => self.home_entered(),
             View::Queue => self.on_spotify(crate::views::spotify::Msg::PollQueue),
             _ => Task::none(),
         }
@@ -546,6 +553,10 @@ impl App {
     }
 
     pub(crate) fn player_input(&mut self, input: PlayerInput) -> Task<Message> {
+        // While another Spotify device is controlled, the controls drive it instead.
+        if let Some(task) = self.remote_input(&input) {
+            return task;
+        }
         let before = self.player.track.as_ref().map(|t| t.id.clone());
         let was_playing = self.player.playing;
         let was_spotify = self.playing_spotify();
@@ -1130,6 +1141,9 @@ impl App {
                 }
                 Task::none()
             }
+            Message::SeekFraction(f) if self.remote().is_some() => {
+                self.on_connect(crate::views::connect::Msg::Seek(f))
+            }
             Message::SeekFraction(f) => {
                 let t = self.player.time;
                 let (_, shown) =
@@ -1148,16 +1162,26 @@ impl App {
                 Task::none()
             }
             Message::ToggleMini => self.toggle_mini(),
+            Message::MiniFromMaximized(max) => {
+                self.ui.mini_from_max = max;
+                self.maximized = false;
+                Task::none()
+            }
             Message::ToggleLyrics => {
                 let open = self.settings().lyrics_open;
                 self.set_setting(|s| s.lyrics_open = !open)
             }
             Message::Tune(msg) => self.on_tune(msg),
+            Message::Connect(msg) => self.on_connect(msg),
             Message::PlatformTab(view, tab) => self.on_platform_tab(view, tab),
             Message::Nav(view) => {
-                if crate::anim::reduced_motion()
-                    || (view == self.view_kind() && self.ui.nav.is_none())
-                {
+                // Picking the item already on screen goes back to that section's home, out of
+                // any album, artist or playlist page and any search on it.
+                if view == self.view_kind() && self.ui.nav.is_none() {
+                    self.reselect(view);
+                    return self.apply_nav(view);
+                }
+                if crate::anim::reduced_motion() {
                     return self.apply_nav(view);
                 }
                 // Fade-through: the current page fades out, then the new one eases in. The rail
@@ -1348,6 +1372,7 @@ impl App {
         use crate::views::tune::{apply_eq, Msg};
         match msg {
             Msg::Toggle => {
+                self.ui.connect.picker = false;
                 self.ui.tune = match self.ui.tune {
                     Some(_) => None,
                     None => Some(self.ui.tune_last),
@@ -1410,25 +1435,21 @@ impl App {
                 return self.on_import(crate::views::import::Msg::Close);
             }
             let overlay = self.ui.tune.is_some()
+                || self.ui.connect.picker
                 || self.ui.menu.is_some()
                 || self.ui.now_playing
                 || self.ui.palette_open;
             self.ui.tune = None;
+            self.ui.connect.picker = false;
             self.ui.menu = None;
             self.ui.now_playing = false;
             self.ui.palette_open = false;
             if overlay {
                 return Task::none();
             }
-            // With nothing open, Esc steps back: out of an artist/album page, then out of a
-            // search, back to the page it covered.
-            if self.catalog_page(self.view_kind()).is_some() {
-                return self.on_catalog(crate::views::catalog::Msg::Back);
-            }
-            if !self.ui.discover.query.is_empty() {
-                return self.on_discover(crate::views::discover::Msg::Clear);
-            }
-            return Task::none();
+            // With nothing open, Esc steps back: out of an artist/album/playlist page, then
+            // out of a search, back to the page it covered.
+            return self.step_back().unwrap_or_else(Task::none);
         }
         if captured || self.ui.palette_open || ctrl || modifiers.alt() {
             return Task::none();
@@ -1531,6 +1552,7 @@ impl App {
             window::close_requests().map(|_| Message::CloseRequested),
             window::resize_events().map(|(_, size)| Message::WindowResized(size)),
             Subscription::run(external_events).map(Message::External),
+            Subscription::run(crate::images::requests).map(|()| Message::PollImages),
             event::listen_with(key_events),
         ];
         if self.player.wants_tick() {
@@ -1550,6 +1572,16 @@ impl App {
         }
         if !self.toasts.is_empty() {
             subs.push(iced::time::every(Duration::from_millis(200)).map(|_| Message::ToastTick));
+        }
+        if let Some(every) = self.connect_poll_every() {
+            subs.push(
+                iced::time::every(every)
+                    .map(|_| Message::Connect(crate::views::connect::Msg::Poll)),
+            );
+        }
+        if self.remote().is_some_and(|r| r.playback.playing) {
+            // Keeps the controlled device's position and seek wave moving between readings.
+            subs.push(iced::time::every(Duration::from_millis(250)).map(|_| Message::Nop));
         }
         if self.playing_spotify() {
             // Cheap: it reads what Soloist last announced, so the queue keeps up with Spotify.
@@ -1609,6 +1641,9 @@ impl App {
         if let Some(t) = self.overlay("pres-tune", self.ui.tune.is_some()) {
             let tab = self.ui.tune.unwrap_or(self.ui.tune_last);
             layers = layers.push(self.tune_overlay(tab, t, p));
+        }
+        if let Some(t) = self.overlay("pres-connect", self.ui.connect.picker) {
+            layers = layers.push(self.connect_overlay(t, p));
         }
         layers = layers.push(toast::view(&messages, p));
         container(layers)

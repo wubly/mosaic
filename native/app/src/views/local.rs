@@ -12,6 +12,9 @@ use crate::player::PlayerInput;
 use crate::theme::{styles, Palette};
 use crate::widgets::icon::{icon, Icon};
 
+/// The filter box, focused by `/` on this page.
+pub const FILTER_ID: &str = "local-filter";
+
 const LIST_TOP: f32 = 400.0;
 const UNKNOWN: &str = "Unknown artist";
 const AUDIO_EXT: [&str; 9] = [
@@ -426,6 +429,7 @@ impl App {
         }
 
         let filter = text_input("Filter your music", &l.filter)
+            .id(FILTER_ID)
             .on_input(|s| Message::Local(Msg::Filter(s)))
             .size(14)
             .padding(0)

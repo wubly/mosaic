@@ -290,6 +290,14 @@ impl Services {
         BACKEND.lock().await.clone()
     }
 
+    /// The Spotify Connect device id of Mosaic's own player, if one is running.
+    pub async fn spotify_own_device(&self) -> Option<String> {
+        match BACKEND.lock().await.as_ref()? {
+            SpotifyPlayback::Web(w) => w.device_id(),
+            _ => None,
+        }
+    }
+
     /// Drops the current backend (after Soloist settings change) so the next use starts afresh.
     pub async fn spotify_playback_reset(&self) {
         if let Some(current) = BACKEND.lock().await.take() {

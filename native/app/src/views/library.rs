@@ -83,11 +83,15 @@ impl App {
             }
             Msg::Open(id) => {
                 self.ui.library.open = Some(id);
+                self.ui.scroll.0 = 0.0;
+                self.page_transition();
                 Task::none()
             }
             Msg::Back => {
                 self.ui.library.open = None;
                 self.ui.library.editing = None;
+                self.ui.scroll.0 = 0.0;
+                self.page_transition();
                 Task::none()
             }
             Msg::NewPlaylist => {

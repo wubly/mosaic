@@ -53,16 +53,35 @@ impl App {
             self.normal_size = self.size;
             self.ui.now_playing = false;
             self.ui.youtube.video = None;
+            // A maximized window ignores a resize, so it is restored first and maximized again
+            // on the way back.
+            let fit = iced::window::is_maximized(id).then(move |max| {
+                let unmax = if max {
+                    iced::window::maximize(id, false)
+                } else {
+                    Task::none()
+                };
+                Task::batch([
+                    Task::done(Message::MiniFromMaximized(max)),
+                    unmax.chain(iced::window::resize(id, MINI_SIZE)),
+                ])
+            });
             Task::batch([
                 iced::window::set_min_size(id, Some(MINI_MIN)),
-                iced::window::resize(id, MINI_SIZE),
+                fit,
                 iced::window::set_level(id, iced::window::Level::AlwaysOnTop),
             ])
         } else {
+            let size = if self.ui.mini_from_max {
+                iced::window::maximize(id, true)
+            } else {
+                iced::window::resize(id, self.normal_size)
+            };
+            self.maximized = self.ui.mini_from_max;
             Task::batch([
                 iced::window::set_level(id, iced::window::Level::Normal),
                 iced::window::set_min_size(id, Some(NORMAL_MIN)),
-                iced::window::resize(id, self.normal_size),
+                size,
             ])
         }
     }

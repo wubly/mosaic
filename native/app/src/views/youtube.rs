@@ -332,6 +332,7 @@ impl App {
                 let id = card.id.clone();
                 self.ui.youtube.open = Some((card, None));
                 self.ui.scroll.0 = 0.0;
+                self.page_transition();
                 let services = self.services.clone();
                 Task::perform(
                     async move {
@@ -351,6 +352,8 @@ impl App {
             }
             Msg::Back => {
                 self.ui.youtube.open = None;
+                self.ui.scroll.0 = 0.0;
+                self.page_transition();
                 Task::none()
             }
             Msg::PlayAll | Msg::ShuffleAll => {

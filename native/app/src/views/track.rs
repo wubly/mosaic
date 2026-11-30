@@ -323,9 +323,12 @@ impl App {
             container(
                 text(t.title.clone())
                     .size(14)
+                    .line_height(iced::Pixels(18.0))
                     .color(crate::theme::alpha(title_color, alpha))
             )
-            .height(52)
+            // Exactly two lines under the 12 px gap, so a longer title never shows the top of
+            // a third.
+            .height(12.0 + 2.0 * 18.0)
             .padding(iced::Padding {
                 top: 12.0,
                 ..iced::Padding::ZERO
@@ -726,6 +729,7 @@ impl App {
         use iced::Task;
         match msg {
             Msg::Click(r) => {
+                self.close_suggestions();
                 let Some((track, list)) = self.resolve(&r) else {
                     return Task::none();
                 };

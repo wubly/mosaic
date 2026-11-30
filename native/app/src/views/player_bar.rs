@@ -82,6 +82,9 @@ impl App {
     }
 
     pub(crate) fn player_bar(&self, p: Palette) -> Element<'_, Message> {
+        if let Some(r) = self.remote() {
+            return self.remote_bar(r, p);
+        }
         let bar_h = self.settings().bar_height as f32;
         let volume = self.settings().volume;
         let volume_glyph = if volume == 0.0 {
@@ -140,14 +143,16 @@ impl App {
                 .wrapping(text::Wrapping::None)
                 .into()
         };
-        let thumb_btn = tip(
-            button(self.art(artwork_of(&track), thumb, 16.0))
-                .padding(0)
-                .style(styles::bare(p))
-                .on_press(Message::OpenNowPlaying),
-            "Open Now Playing (F)".into(),
-            p,
-        );
+        let thumb_btn = button(self.art(artwork_of(&track), thumb, 16.0))
+            .padding(0)
+            .style(styles::bare(p))
+            .on_press(Message::OpenNowPlaying);
+        // The bar stays under Now Playing, still hovered; its tooltip would hang over it.
+        let thumb_btn: Element<'_, Message> = if self.ui.now_playing {
+            thumb_btn.into()
+        } else {
+            tip(thumb_btn, "Open Now Playing (F)".into(), p)
+        };
         // A new track slides its cover and title into place.
         let track_key = appear::key_of(&track.id);
         let now = row![
@@ -248,13 +253,17 @@ impl App {
                 p,
                 Message::ToggleLyrics,
             ),
-            container(volume_row).padding(iced::Padding {
-                left: 8.0,
-                ..iced::Padding::ZERO
-            }),
         ]
         .spacing(4)
         .align_y(Alignment::Center);
+        let tools = match self.devices_button(p) {
+            Some(b) => tools.push(b),
+            None => tools,
+        }
+        .push(container(volume_row).padding(iced::Padding {
+            left: 8.0,
+            ..iced::Padding::ZERO
+        }));
         let tools = match watch {
             Some(button) => row![button, tools].spacing(4).align_y(Alignment::Center),
             None => tools,
