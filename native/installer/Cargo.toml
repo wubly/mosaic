@@ -1,0 +1,39 @@
+[package]
+name = "mosaic-setup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Mosaic Windows installer and uninstaller"
+publish = false
+
+# `mosaic-setup.exe` is the installer stub; `mosaic-pack` appends the compressed `mosaic.exe` to
+# it, which gives the release's `Mosaic-<v>-windows-x64-setup.exe` (see src/payload.rs).
+[[bin]]
+name = "mosaic-setup"
+path = "src/main.rs"
+
+[[bin]]
+name = "mosaic-pack"
+path = "src/pack.rs"
+
+[dependencies]
+zstd = { version = "0.13.3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+anyhow = "1.0.104"
+# Software rendering only: a small window that must open on any machine, GPU driver or not.
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "image", "thread-pool", "crisp", "web-colors"] }
+rfd = "0.18.0"
+winreg = "0.52"
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+
+[build-dependencies]
+winresource = "0.1"

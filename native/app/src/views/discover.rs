@@ -646,10 +646,14 @@ impl App {
             {
                 Some(split) => {
                     let at = split.map_or(s.len(), |(i, _)| i);
-                    row![
-                        text(&s[..at]).size(14).color(p.on_surface_variant),
-                        text(&s[at..]).size(14).font(BOLD).color(p.on_surface),
-                    ]
+                    // One paragraph with two spans, so both weights share a baseline; two
+                    // separate texts in a row are top-aligned and the bold one sits lower.
+                    use iced::widget::text::{Rich, span};
+                    Rich::<(), _>::with_spans([
+                        span(&s[..at]).color(p.on_surface_variant),
+                        span(&s[at..]).font(BOLD).color(p.on_surface),
+                    ])
+                    .size(14)
                     .into()
                 }
                 None => text(s.clone()).size(14).color(p.on_surface).into(),

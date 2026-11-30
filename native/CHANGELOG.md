@@ -1,7 +1,7 @@
 ## 0.7.1
 
 - fixed ui bug related to search suggestions
-- added spotify connect so you can control spotify playing on your phone (or speaker, or whatever) straight from mosaic's player bar
+- added spotify connect so you can control spotify playing on your phone straight from mosaic's player bar
 - picking a device moves the song youre playing over to it from the same spot, and "this computer" brings it back
 - playing a spotify song or playlist in mosaic while controlling another device plays it there instead
 - mosaic picks up your phone by itself when it starts playing and nothing is playing in mosaic
@@ -18,3 +18,5 @@
 - fixed the "open now playing" tooltip getting stuck on top of now playing
 - long song titles on cards dont show half of a third line anymore
 - the name field in onboarding is focused so you can just type
+- adjusted scrollbar on main panel to not look awkward.
+- fixec misaligned letters on search suggestions

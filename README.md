@@ -29,7 +29,7 @@ cargo run --release -p mosaic
 
 you need a recent stable rust. on linux also `pkg-config`, alsa headers (`libasound2-dev` / `alsa-lib`), `libxkbcommon-dev` and `libwayland-dev`. press ctrl+k in the app for everything else.
 
-`cargo packager --release` makes an appimage and a .deb on linux, an nsis installer on windows and a dmg on macos. a flatpak manifest and a gentoo ebuild are in `native/packaging/`.
+`cargo packager --release` makes an appimage and a .deb on linux and a dmg on macos. on windows, `native/packaging/windows/build-setup.ps1` builds the installer (`native/installer`). a flatpak manifest and a gentoo ebuild are in `native/packaging/`.
 
 `cargo build --no-default-features` leaves out the spotify player (librespot); spotify tracks then show as unavailable but browsing and import still work.
 

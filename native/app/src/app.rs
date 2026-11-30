@@ -125,6 +125,8 @@ pub enum Message {
     TrimImages,
     ToastTick,
     WindowResized(Size),
+    /// The window's real maximized state, read back after every resize.
+    Maximized(bool),
     CloseRequested,
     DragWindow,
     Minimize,
@@ -562,6 +564,9 @@ impl App {
         let was_spotify = self.playing_spotify();
         let volume = self.settings().volume;
         let fx = self.player.handle(input, Instant::now());
+        if self.player.playing || self.player.loading {
+            self.ui.connect.played_here = true;
+        }
         self.services.set_spotify_leads(self.player.spotify_led());
         let after = self.player.track.as_ref().map(|t| t.id.clone());
         let task = Task::batch([
@@ -1274,6 +1279,13 @@ impl App {
             Message::WindowResized(size) => {
                 self.size = size;
                 self.retarget_rail();
+                // Windows maximizes and restores on its own too (Snap, Win+arrows, dragging a
+                // maximized window off the top), so `maximized` is read back rather than only
+                // flipped by our button. A stale `true` hid the resize edges and locked the size.
+                window::is_maximized(self.main).map(Message::Maximized)
+            }
+            Message::Maximized(max) => {
+                self.maximized = max;
                 Task::none()
             }
             Message::CloseRequested => {

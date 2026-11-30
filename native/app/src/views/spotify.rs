@@ -390,6 +390,9 @@ impl App {
                         |s| Message::Spotify(Msg::Saved(s)),
                     ));
                     tasks.push(self.load_editable());
+                    // Show what another device is already playing straight away rather than
+                    // after the first idle check.
+                    tasks.push(self.on_connect(super::connect::Msg::Poll));
                 }
                 if self.view_kind() == crate::widgets::rail::View::Spotify && self.spotify_enabled()
                 {

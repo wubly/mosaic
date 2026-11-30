@@ -88,20 +88,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-      - run: cargo install cargo-packager --locked --version "$PACKAGER_VERSION"
       - run: cargo build --release -p mosaic
-      - run: cargo packager --release -p mosaic -f nsis
+      # Built on its own: together with the app, Cargo would unify iced's features and give the
+      # installer the app's GPU renderer too.
+      - run: cargo build --release -p mosaic-setup
       - name: Collect
         run: |
           mkdir -p ../dist
-          # cargo-packager's output directory differs between versions and targets, so look for it.
-          pick() {
-            local f
-            f=$(find target -name "$1" -not -path '*/deps/*' -not -path '*/build/*' -not -path '*/.fingerprint/*' | head -n1)
-            [[ -n "$f" ]] || { echo "::error::no $1 under target/"; find target -maxdepth 4 -newer Cargo.toml -type f | head -50; exit 1; }
-            echo "$f"
-          }
-          cp "$(pick '*-setup.exe')" "../dist/Mosaic-$VERSION-windows-x64-setup.exe"
+          # The installer (native/installer) with the app appended to it.
+          target/release/mosaic-pack.exe target/release/mosaic-setup.exe target/release/mosaic.exe             "../dist/Mosaic-$VERSION-windows-x64-setup.exe"
           # Portable build: the bare executable, no installer.
           cp target/release/mosaic.exe "../dist/Mosaic-$VERSION-windows-x64-portable.exe"
       - uses: actions/upload-artifact@v4

@@ -50,7 +50,8 @@ git tag v0.7.1 && git push origin v0.7.1
 ```
 
 `.github/workflows/release.yml` builds the Linux AppImage, `.deb` and tarball (on Ubuntu 22.04 for glibc reach), the
-Windows NSIS installer and portable `.exe`, and a universal (arm64 + x86_64) macOS `.dmg`, then attaches them all,
+Windows installer (`native/installer`, a small iced setup app with the app
+appended to it) and portable `.exe`, and a universal (arm64 + x86_64) macOS `.dmg`, then attaches them all,
 plus `SHA256SUMS.txt`, to a GitHub release. Tags with a `-` (`v0.6.0-beta.1`) become prereleases. Running the
 workflow by hand builds everything as workflow artifacts without publishing.
 

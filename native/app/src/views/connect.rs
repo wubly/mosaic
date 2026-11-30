@@ -25,7 +25,7 @@ use crate::widgets::wavy_slider::{flat_slider, wavy_slider};
 /// How often the controlled device's state is read.
 const POLL_REMOTE: Duration = Duration::from_secs(2);
 /// How often Mosaic looks for another device starting to play while nothing plays here.
-const POLL_IDLE: Duration = Duration::from_secs(15);
+const POLL_IDLE: Duration = Duration::from_secs(5);
 /// After a command, polls that may predate it don't overwrite what the bar already shows.
 const HOLD: Duration = Duration::from_millis(1500);
 /// A command's effect is read back this soon after it lands.
@@ -60,6 +60,9 @@ pub struct State {
     /// A device the user came back from; Mosaic doesn't follow it again on its own while it
     /// keeps playing.
     pub dismissed: Option<String>,
+    /// Something played on this computer this session. Until then a paused device is
+    /// followed too, so Mosaic opens on what the phone has rather than its own last track.
+    pub played_here: bool,
     polling: bool,
 }
 
@@ -349,11 +352,14 @@ impl App {
             .and_then(|s| s.device.clone())
             .filter(|d| !d.is_own(own));
         let Some(r) = self.ui.connect.remote.as_mut() else {
-            // Not controlling anything: follow a device that starts playing while nothing
-            // plays here, unless the user came back from it.
+            // Not controlling anything: follow a device that plays while nothing plays here
+            // (or one that's merely active, before anything played here this session), unless
+            // the user came back from it.
             let playing = state.as_ref().is_some_and(|s| s.playing);
+            let has_track = state.as_ref().is_some_and(|s| s.track.is_some());
+            let follow = playing || (has_track && !self.ui.connect.played_here);
             match elsewhere {
-                Some(d) if playing && !d.restricted => {
+                Some(d) if follow && !d.restricted => {
                     if self.ui.connect.dismissed.as_deref() == Some(d.id.as_str())
                         || self.player.playing
                         || self.player.loading
@@ -365,7 +371,7 @@ impl App {
                     let r = self.ui.connect.remote.as_mut().expect("just attached");
                     r.playback = state.expect("checked");
                     r.at = now;
-                    self.toast(format!("Controlling Spotify on {name}"));
+                    self.toast(format!("Showing Spotify on {name}"));
                 }
                 // The device the user came back from stopped: following it again is fine.
                 _ if !playing => self.ui.connect.dismissed = None,

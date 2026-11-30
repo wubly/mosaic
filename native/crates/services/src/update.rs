@@ -389,7 +389,7 @@ fn install_windows(setup: &Path) -> anyhow::Result<()> {
     let mut cmd = std::process::Command::new(setup);
     cmd.args(["/S", "/R"])
         .arg(format!("/WAIT={}", std::process::id()))
-        // NSIS wants /D last and unquoted, even with spaces in the path.
+        // The installer wants /D last and unquoted, even with spaces in the path (NSIS style).
         .raw_arg(format!("/D={}", dir.display()))
         .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     cmd.spawn().context("starting the installer")?;
