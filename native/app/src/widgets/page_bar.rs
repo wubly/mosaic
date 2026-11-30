@@ -309,7 +309,8 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageBar<'_, Message> {
         match event {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if let Some(grab) = state.grab {
-                    let _ = self.probe(tree, layout, renderer, Some(g.offset_at(position.y - grab)));
+                    let _ =
+                        self.probe(tree, layout, renderer, Some(g.offset_at(position.y - grab)));
                     shell.capture_event();
                     redraw = true;
                 } else if state.hovered != over.is_some() {
@@ -341,11 +342,9 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageBar<'_, Message> {
                 state.hovered = over.is_some();
                 redraw = true;
             }
-            Event::Mouse(mouse::Event::CursorLeft) => {
-                if state.hovered {
-                    state.hovered = false;
-                    redraw = true;
-                }
+            Event::Mouse(mouse::Event::CursorLeft) if state.hovered => {
+                state.hovered = false;
+                redraw = true;
             }
             _ => {}
         }

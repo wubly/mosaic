@@ -648,7 +648,7 @@ impl App {
                     let at = split.map_or(s.len(), |(i, _)| i);
                     // One paragraph with two spans, so both weights share a baseline; two
                     // separate texts in a row are top-aligned and the bold one sits lower.
-                    use iced::widget::text::{Rich, span};
+                    use iced::widget::{span, text::Rich};
                     Rich::<(), _>::with_spans([
                         span(&s[..at]).color(p.on_surface_variant),
                         span(&s[at..]).font(BOLD).color(p.on_surface),

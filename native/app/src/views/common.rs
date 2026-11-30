@@ -132,7 +132,9 @@ pub fn inset_scroll<'a>(
 ) -> Element<'a, Message> {
     let scroll = scroll
         .id(crate::widgets::page_bar::PAGE_SCROLL)
-        .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::hidden()))
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::hidden(),
+        ))
         .width(Length::Fill)
         .height(Length::Fill);
     crate::widgets::smooth::smooth(scroll)

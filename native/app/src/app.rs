@@ -1864,7 +1864,7 @@ impl App {
                 .height(Length::Fill)
                 .style(styles::fill(
                     crate::theme::alpha(p.surface, (1.0 - t) * 0.9),
-                    0.0
+                    28.0
                 )),
         ];
         let main = container(crate::widgets::page_bar::page_bar(content, p.on_surface))
