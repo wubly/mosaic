@@ -78,6 +78,7 @@ pub enum Message {
     Connect(crate::views::connect::Msg),
     /// Open the playing track's artist page (the artist name in the player bar).
     GoPlayingArtist,
+    GoPlayingAlbum,
     Import(crate::views::import::Msg),
     Lyrics(crate::views::lyrics::Msg),
     CloseNowPlaying,
@@ -1066,6 +1067,13 @@ impl App {
                 Some(t) if t.artist_id.is_some() && self.has_pages(&t.source) => {
                     let id = t.artist_id.clone().unwrap_or_default();
                     self.open_track_page(&t, mosaic_services::catalog::CardKind::Artist, id)
+                }
+                _ => Task::none(),
+            },
+            Message::GoPlayingAlbum => match self.player.track.clone() {
+                Some(t) if t.album_id.is_some() && self.has_pages(&t.source) => {
+                    let id = t.album_id.clone().unwrap_or_default();
+                    self.open_track_page(&t, mosaic_services::catalog::CardKind::Album, id)
                 }
                 _ => Task::none(),
             },

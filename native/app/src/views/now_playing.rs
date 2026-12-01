@@ -95,13 +95,21 @@ impl App {
             .max(120.0);
         let left = column![
             self.art(&track.artwork, art_size, 28.0),
-            text(track.title.clone())
-                .size(28)
-                .line_height(iced::Pixels(36.0))
-                .align_x(iced::alignment::Horizontal::Center),
-            text(track.artist.clone())
-                .size(16)
-                .color(p.on_surface_variant),
+            self.playing_link(
+                track,
+                true,
+                text(track.title.clone())
+                    .size(28)
+                    .line_height(iced::Pixels(36.0))
+                    .align_x(iced::alignment::Horizontal::Center)
+            ),
+            self.playing_link(
+                track,
+                false,
+                text(track.artist.clone())
+                    .size(16)
+                    .color(p.on_surface_variant)
+            ),
             container(crate::views::track::provider_tag(
                 track,
                 13.0,

@@ -160,9 +160,13 @@ impl App {
             appear::enter(
                 container(column![
                     container(
-                        text(track.title.clone())
-                            .size(16)
-                            .wrapping(text::Wrapping::None)
+                        self.playing_link(
+                            &track,
+                            true,
+                            text(track.title.clone())
+                                .size(16)
+                                .wrapping(text::Wrapping::None)
+                        )
                     )
                     .clip(true),
                     container(

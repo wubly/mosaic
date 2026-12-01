@@ -541,13 +541,10 @@ impl App {
             .align_x(Alignment::Center)
             .width(Length::Fill)
             .into(),
-            Some(_) => column![
-                text("No synced lyrics for this track.")
-                    .size(14)
-                    .color(p.on_surface_variant),
-                self.source_pill(p)
-            ]
-            .spacing(10)
+            // The panel's header already carries the source pill.
+            Some(_) => column![text("No synced lyrics for this track.")
+                .size(14)
+                .color(p.on_surface_variant)]
             .align_x(Alignment::Center)
             .width(Length::Fill)
             .into(),
@@ -609,13 +606,21 @@ impl App {
         };
         let head = column![
             container(self.art(artwork_of(track), 168.0, 20.0)),
-            text(track.title.clone())
-                .size(18)
-                .line_height(iced::Pixels(24.0))
-                .align_x(iced::alignment::Horizontal::Center),
-            text(track.artist.to_uppercase())
-                .size(12)
-                .color(p.on_surface_variant),
+            self.playing_link(
+                track,
+                true,
+                text(track.title.clone())
+                    .size(18)
+                    .line_height(iced::Pixels(24.0))
+                    .align_x(iced::alignment::Horizontal::Center)
+            ),
+            self.playing_link(
+                track,
+                false,
+                text(track.artist.to_uppercase())
+                    .size(12)
+                    .color(p.on_surface_variant)
+            ),
             self.source_pill(p),
         ]
         .spacing(8)

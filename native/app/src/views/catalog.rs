@@ -201,6 +201,29 @@ impl App {
         }
     }
 
+    /// Wraps the playing track's title (`album`) or artist name so a click opens that page
+    /// in the app, when the track's service has one.
+    pub(crate) fn playing_link<'a>(
+        &self,
+        track: &Track,
+        album: bool,
+        content: impl Into<iced::Element<'a, crate::app::Message>>,
+    ) -> iced::Element<'a, crate::app::Message> {
+        let (id, msg) = if album {
+            (&track.album_id, crate::app::Message::GoPlayingAlbum)
+        } else {
+            (&track.artist_id, crate::app::Message::GoPlayingArtist)
+        };
+        if id.is_some() && self.has_pages(&track.source) {
+            iced::widget::mouse_area(content)
+                .interaction(iced::mouse::Interaction::Pointer)
+                .on_press(msg)
+                .into()
+        } else {
+            content.into()
+        }
+    }
+
     /// Opens the artist or album page of `track` (from its menu), on its service's page.
     pub(crate) fn open_track_page(
         &mut self,
