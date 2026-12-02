@@ -557,8 +557,10 @@ impl App {
 
     pub(crate) fn player_input(&mut self, input: PlayerInput) -> Task<Message> {
         // While another Spotify device is controlled, the controls drive it instead.
+        let shown_before = self.shown_track().map(|t| t.id.clone());
         if let Some(task) = self.remote_input(&input) {
-            return task;
+            let follow = self.shown_changed(shown_before);
+            return Task::batch([task, follow]);
         }
         let before = self.player.track.as_ref().map(|t| t.id.clone());
         let was_playing = self.player.playing;
@@ -590,7 +592,9 @@ impl App {
             28.0,
         );
         let prefetch = self.prefetch_next();
-        if before != after {
+        // While a remote device is controlled, the bar shows its track: the local deck changing
+        // underneath leaves lyrics and palette alone.
+        if before != after && self.remote().is_none() {
             return Task::batch([task, prefetch, self.track_changed(), self.fetch_lyrics()]);
         }
         Task::batch([task, prefetch])
@@ -674,11 +678,9 @@ impl App {
         Task::none()
     }
 
-    fn track_changed(&mut self) -> Task<Message> {
+    pub(crate) fn track_changed(&mut self) -> Task<Message> {
         let src = self
-            .player
-            .track
-            .as_ref()
+            .shown_track()
             .map(|t| {
                 if t.thumb.is_empty() {
                     t.artwork.clone()
@@ -1562,8 +1564,10 @@ impl App {
             || self.images.is_fading(self.now)
             || self.viz_active()
             || self.video_active()
-            || (self.player.track.is_some()
-                && (self.player.playing || self.player.loading)
+            || (self.shown_track().is_some()
+                && (self.player.playing
+                    || self.player.loading
+                    || self.remote().is_some_and(|r| r.playback.playing))
                 && (self.settings().lyrics_open || self.ui.now_playing || self.ui.mini))
     }
 

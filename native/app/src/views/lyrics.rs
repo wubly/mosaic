@@ -221,7 +221,7 @@ fn args_for(track: &Track) -> LyricsArgs {
 
 impl App {
     pub(crate) fn fetch_lyrics(&mut self) -> Task<Message> {
-        let Some(track) = self.player.track.clone() else {
+        let Some(track) = self.shown_track().cloned() else {
             self.ui.lyrics.clear(None);
             return Task::none();
         };
@@ -267,7 +267,11 @@ impl App {
         if st.lines().is_empty() {
             return Task::none();
         }
-        let t = self.display_position() + LOOKAHEAD;
+        let now_s = match self.remote() {
+            Some(r) => r.position(self.now),
+            None => self.display_position(),
+        };
+        let t = now_s + LOOKAHEAD;
         let i = active_line(st.lines(), t);
         let view_h = self.lyrics_view_height(v);
         let mut task = Task::none();

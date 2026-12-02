@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use iced::widget::{button, column, container, mouse_area, row, stack, text, tooltip, Space};
 use iced::{Alignment, Element, Length, Task};
 use mosaic_core::format::fmt_secs;
-use mosaic_core::model::{Session, Source, Track};
+use mosaic_core::model::{Session, Source, Track, TrackId};
 use mosaic_services::spotify::connect::{playable_window, Command, Device, Playback, Repeat};
 
 use crate::app::{App, Message};
@@ -144,6 +144,25 @@ impl App {
         self.ui.connect.remote.as_ref()
     }
 
+    /// The track the player bar shows: the controlled device's while one is controlled, else
+    /// Mosaic's own. Lyrics, the palette and the lyric position follow this one.
+    pub(crate) fn shown_track(&self) -> Option<&Track> {
+        match self.remote() {
+            Some(r) => r.playback.track.as_ref(),
+            None => self.player.track.as_ref(),
+        }
+    }
+
+    /// After the shown track may have changed from `before`: refreshes the palette and lyrics
+    /// when it did.
+    pub(crate) fn shown_changed(&mut self, before: Option<TrackId>) -> Task<Message> {
+        let after = self.shown_track().map(|t| t.id.clone());
+        if before == after {
+            return Task::none();
+        }
+        Task::batch([self.track_changed(), self.fetch_lyrics()])
+    }
+
     /// How often to read Spotify's player state, if at all.
     pub(crate) fn connect_poll_every(&self) -> Option<Duration> {
         if !self.connect_available() || self.ui.hidden {
@@ -245,6 +264,12 @@ impl App {
     }
 
     pub(crate) fn on_connect(&mut self, msg: Msg) -> Task<Message> {
+        let before = self.shown_track().map(|t| t.id.clone());
+        let task = self.on_connect_msg(msg);
+        Task::batch([task, self.shown_changed(before)])
+    }
+
+    fn on_connect_msg(&mut self, msg: Msg) -> Task<Message> {
         match msg {
             Msg::TogglePicker => {
                 self.ui.connect.picker = !self.ui.connect.picker;
