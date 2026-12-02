@@ -9,7 +9,9 @@ use iced::{Alignment, Element, Length, Task};
 use mosaic_core::model::Track;
 use mosaic_core::relevance::filter_along;
 use mosaic_services::catalog::{Card, Found};
+use mosaic_services::spotify::library::Home as SpotifyHome;
 
+use super::catalog::from_spotify_album;
 use super::track::{ListRef, TrackRef};
 use crate::app::{App, Message};
 use crate::theme::{styles, Palette};
@@ -86,6 +88,8 @@ pub enum Msg {
     Suggestions(u64, Vec<String>),
     /// Search for a completion.
     Suggest(String),
+    /// Spotify's home (top tracks and new releases) for the Home page.
+    Spotify(Box<SpotifyHome>),
 }
 
 pub struct State {
@@ -114,6 +118,10 @@ pub struct State {
     /// Completions show while typing; Enter, picking one, or opening a result puts them away
     /// until the next keystroke.
     pub suggest_open: bool,
+    /// Spotify's top tracks and new releases, shown on Home once Spotify is connected.
+    pub spotify_top: Vec<Track>,
+    pub spotify_releases: Vec<Card>,
+    pub spotify_busy: bool,
 }
 
 impl Default for State {
@@ -134,13 +142,39 @@ impl Default for State {
             more_busy: false,
             suggestions: (String::new(), Vec::new()),
             suggest_open: false,
+            spotify_top: Vec::new(),
+            spotify_releases: Vec::new(),
+            spotify_busy: false,
         }
     }
 }
 
 impl App {
     pub(crate) fn discover_boot(&mut self) -> Task<Message> {
-        Task::batch([self.load_charts(self.ui.discover.genre), self.load_more()])
+        Task::batch([
+            self.load_charts(self.ui.discover.genre),
+            self.load_more(),
+            self.load_spotify_home(),
+        ])
+    }
+
+    /// Spotify's top tracks and new releases for Home. Fetched when Home comes up and nothing
+    /// is there yet; cleared when Spotify isn't connected.
+    fn load_spotify_home(&mut self) -> Task<Message> {
+        if !self.spotify_enabled() {
+            self.ui.discover.spotify_top.clear();
+            self.ui.discover.spotify_releases.clear();
+            return Task::none();
+        }
+        let d = &self.ui.discover;
+        if d.spotify_busy || !(d.spotify_top.is_empty() && d.spotify_releases.is_empty()) {
+            return Task::none();
+        }
+        self.ui.discover.spotify_busy = true;
+        let services = self.services.clone();
+        Task::perform(async move { services.spotify_home().await }, |home| {
+            Message::Discover(Msg::Spotify(Box::new(home)))
+        })
     }
 
     fn load_charts(&mut self, genre: &'static str) -> Task<Message> {
@@ -320,6 +354,14 @@ impl App {
                 }
                 Task::none()
             }
+            Msg::Spotify(home) => {
+                let releases = home.new_releases.iter().map(from_spotify_album).collect();
+                let d = &mut self.ui.discover;
+                d.spotify_busy = false;
+                d.spotify_top = home.top_tracks;
+                d.spotify_releases = releases;
+                Task::none()
+            }
             Msg::More(key, result) => {
                 if self.ui.discover.more.0.as_ref().map(|i| i.key()) == Some(key) {
                     self.ui.discover.more =
@@ -433,10 +475,12 @@ impl App {
     /// was visited last.
     pub(crate) fn home_entered(&mut self) -> Task<Message> {
         let home = self.ui.discover.home_service;
-        if self.ui.discover.service == home {
-            return Task::none();
-        }
-        self.on_discover(Msg::Service(home))
+        let switch = if self.ui.discover.service == home {
+            Task::none()
+        } else {
+            self.on_discover(Msg::Service(home))
+        };
+        Task::batch([switch, self.load_spotify_home()])
     }
 
     /// Opens Discover with a search term (command palette, `/`).
@@ -799,6 +843,56 @@ impl App {
         }
     }
 
+    /// Home's shelves from the other services: Spotify's top tracks and new releases, the
+    /// first YouTube Music home shelves, and songs from this device.
+    fn provider_shelves<'a>(
+        &'a self,
+        mut body: iced::widget::Column<'a, Message>,
+        p: Palette,
+    ) -> iced::widget::Column<'a, Message> {
+        let h3 = |s: String| {
+            container(text(s).size(16).color(p.on_surface_variant)).padding(iced::Padding {
+                top: 32.0,
+                bottom: 16.0,
+                ..iced::Padding::ZERO
+            })
+        };
+        let d = &self.ui.discover;
+        if self.spotify_enabled() {
+            if !d.spotify_top.is_empty() {
+                body = body
+                    .push(h3("Your top tracks on Spotify".into()))
+                    .push(self.tile_shelf(&d.spotify_top, ListRef::DiscoverSpotifyTop, p));
+            }
+            if !d.spotify_releases.is_empty() {
+                body = body
+                    .push(h3("New on Spotify".into()))
+                    .push(self.catalog_cards(&d.spotify_releases, p));
+            }
+        }
+        if let Some(Ok(home)) = &self.ui.youtube.home {
+            // The index is the shelf's position in the home, as `youtube_shelf` expects.
+            for (i, shelf) in home
+                .shelves
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| !s.tracks.is_empty())
+                .take(2)
+            {
+                body = body
+                    .push(h3(format!("YouTube Music · {}", shelf.title)))
+                    .push(self.tile_shelf(&shelf.tracks, ListRef::YoutubeShelf(i), p));
+            }
+        }
+        let local = &self.ui.local.tracks;
+        if !local.is_empty() {
+            body = body
+                .push(h3("From this device".into()))
+                .push(self.tile_shelf(&local[..local.len().min(20)], ListRef::Local, p));
+        }
+        body
+    }
+
     pub(crate) fn discover_view(&self, p: Palette) -> Element<'_, Message> {
         if let Some(page) = self.catalog_page(crate::widgets::rail::View::Discover) {
             return self.catalog_view(page, p);
@@ -895,6 +989,9 @@ impl App {
                     ListRef::Recent,
                     p,
                 ));
+            }
+            if home {
+                body = self.provider_shelves(body, p);
             }
             if home && !self.ui.spotify.saved.is_empty() {
                 body = body

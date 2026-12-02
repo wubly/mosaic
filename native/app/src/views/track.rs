@@ -26,6 +26,8 @@ pub enum ListRef {
     Playlist(String),
     SpotifyPage,
     SpotifySaved,
+    /// Spotify's top tracks, on Home.
+    DiscoverSpotifyTop,
     SpotifyShelf(super::spotify::Shelf),
     /// Soloist's own up-next list.
     SpotifyQueue,
@@ -174,6 +176,7 @@ impl App {
             ListRef::Local => self.ui.local.tracks.clone(),
             ListRef::SpotifyPage => self.spotify_page_tracks(),
             ListRef::SpotifySaved => self.ui.spotify.saved.clone(),
+            ListRef::DiscoverSpotifyTop => self.ui.discover.spotify_top.clone(),
             ListRef::SpotifyShelf(shelf) => self.spotify_shelf(*shelf),
             ListRef::Playlist(id) => self
                 .store
