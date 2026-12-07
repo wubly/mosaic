@@ -1231,6 +1231,58 @@ fn spotifys_up_next_fills_an_empty_queue_and_skipping_forward_plays_it() {
 }
 
 #[test]
+fn standalone_spotify_uses_mosaics_autoplay_and_ignores_spotify_up_next() {
+    let mut h = Harness::new();
+    h.send(PlayerInput::SpotifyAvailable(true));
+    let mut seed = spotify(1);
+    seed.album_id = Some("album".into());
+    let fx = h.send(PlayerInput::Play(seed.clone(), None));
+    assert!(!h.c.spotify_led());
+    assert_eq!(
+        related_fetch(&fx).map(|(track, purpose)| (track.id, purpose)),
+        Some((seed.id.clone(), RelatedPurpose::Autoplay))
+    );
+    h.send(up_next("spotify:track:1", &[2, 3]));
+    h.send(PlayerInput::AdoptSpotify {
+        from: "spotify:track:1".into(),
+        track: spotify(2),
+    });
+    assert_eq!(queue_ids(&h), ["song 1"]);
+    assert!(h
+        .send(PlayerInput::Next)
+        .iter()
+        .all(|effect| !matches!(effect, Effect::SpotifySkip)));
+
+    h.send(PlayerInput::Related {
+        purpose: RelatedPurpose::Autoplay,
+        seed,
+        result: Ok(vec![spotify(5)]),
+    });
+    assert_eq!(queue_ids(&h), ["song 1", "song 5"]);
+    assert_eq!(resolves(&h.send(PlayerInput::Next)), [5]);
+    assert!(!h.c.spotify_led());
+}
+
+#[test]
+fn standalone_spotify_stays_in_mosaics_queue_after_restore() {
+    let mut h = Harness::new();
+    h.send(PlayerInput::SpotifyAvailable(true));
+    let fx = h.send(PlayerInput::Play(spotify(1), None));
+    let session = fx
+        .into_iter()
+        .find_map(|effect| match effect {
+            Effect::SaveSession(session) if session.queue.is_some() => Some(session),
+            _ => None,
+        })
+        .expect("queue was saved");
+    let mut restored = Harness::new();
+    restored.send(PlayerInput::SpotifyAvailable(true));
+    restored.send(PlayerInput::Restore(session));
+    assert!(!restored.c.spotify_led());
+    assert!(related_fetch(&restored.send(PlayerInput::Toggle)).is_some());
+}
+
+#[test]
 fn a_spotify_song_with_nothing_lined_up_on_spotify_gets_autoplay_here() {
     let mut h = Harness::new();
     h.send(PlayerInput::SpotifyAvailable(true));

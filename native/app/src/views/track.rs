@@ -67,6 +67,7 @@ pub struct TrackRef {
 #[derive(Clone, Debug)]
 pub enum Msg {
     Click(TrackRef),
+    ClickTile(TrackRef),
     Like(TrackRef),
     OpenMenu(TrackRef),
     CloseMenu,
@@ -278,7 +279,7 @@ impl App {
         let main = button(art)
             .padding(0)
             .style(styles::bare(p))
-            .on_press(Message::Track(Msg::Click(r.clone())));
+            .on_press(Message::Track(Msg::ClickTile(r.clone())));
         let top: Element<'a, Message> = if unavailable {
             Space::new().into()
         } else {
@@ -731,9 +732,9 @@ impl App {
     pub(crate) fn on_track(&mut self, msg: Msg) -> iced::Task<Message> {
         use iced::Task;
         match msg {
-            Msg::Click(r) => {
+            Msg::Click(ref r) | Msg::ClickTile(ref r) => {
                 self.close_suggestions();
-                let Some((track, list)) = self.resolve(&r) else {
+                let Some((track, list)) = self.resolve(r) else {
                     return Task::none();
                 };
                 if self.is_active(&track) {
@@ -741,7 +742,8 @@ impl App {
                 } else if r.list == ListRef::Queue {
                     self.player_input(PlayerInput::PlayIndex(r.index))
                 } else {
-                    let list = r.list.is_context().then_some(list);
+                    let list =
+                        (matches!(msg, Msg::Click(_)) && r.list.is_context()).then_some(list);
                     self.player_input(PlayerInput::Play(track, list))
                 }
             }

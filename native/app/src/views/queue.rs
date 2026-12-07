@@ -161,7 +161,7 @@ impl App {
         let spotify = &self.ui.spotify.queue.1;
         // Once Spotify's list has been copied into the queue above, don't show it twice.
         let shown_above = spotify.iter().all(|t| q.list.iter().any(|x| x.id == t.id));
-        if self.playing_spotify() && !spotify.is_empty() && !shown_above {
+        if !self.player.standalone_queue && self.playing_spotify() && !shown_above {
             body = body
                 .push(
                     container(

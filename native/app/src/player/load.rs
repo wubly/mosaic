@@ -111,6 +111,10 @@ impl PlayerController {
         now: Instant,
         fx: &mut Vec<Effect>,
     ) {
+        self.standalone_queue = list.is_none();
+        self.spotify_tail.clear();
+        self.spotify_quiet = None;
+        self.auto_tail.clear();
         self.queue.play(target, list);
         self.queue_dirty = true;
         self.load(target, LoadOpts::default(), false, now, fx);

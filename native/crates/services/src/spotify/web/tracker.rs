@@ -47,6 +47,7 @@ pub struct Tracker {
     pub want: Option<String>,
     pub target: Option<Target>,
     pub started: bool,
+    pub playback_error: Option<String>,
     /// Mosaic paused it (a pause at 0 is then not an end of track).
     pub paused_by_us: bool,
     playing: bool,
@@ -69,6 +70,7 @@ impl Default for Tracker {
             want: None,
             target: None,
             started: false,
+            playback_error: None,
             paused_by_us: false,
             playing: false,
             anchor_ms: 0.0,
@@ -113,6 +115,7 @@ impl Tracker {
         self.want = Some(uri.to_string());
         self.target = Some(target);
         self.started = false;
+        self.playback_error = None;
         self.paused_by_us = false;
         self.playing = false;
         self.anchor_ms = f64::from(start_ms);
@@ -126,6 +129,7 @@ impl Tracker {
         self.gen += 1;
         self.want = None;
         self.started = false;
+        self.playback_error = None;
         self.playing = false;
         self.target.take()
     }
@@ -183,6 +187,7 @@ impl Tracker {
         if !self.started {
             if ours && !st.paused && !st.loading {
                 self.started = true;
+                self.playback_error = None;
             }
             return Action::None;
         }
@@ -192,6 +197,13 @@ impl Tracker {
             Action::Finish
         } else {
             Action::None
+        }
+    }
+
+    /// SDK playback errors can arrive before a successful state update for this load.
+    pub fn note_playback_error(&mut self, message: String) {
+        if self.target.is_some() && !self.started {
+            self.playback_error = Some(message);
         }
     }
 
@@ -326,6 +338,20 @@ mod tests {
         assert!(!t.started);
         t.on_state(&state(B, None, false, false, 0.0));
         assert!(t.started);
+    }
+
+    #[test]
+    fn successful_start_clears_an_early_playback_error() {
+        let mut t = Tracker::default();
+        t.begin(A, 0, target());
+        t.note_playback_error("transient".into());
+        t.on_state(&state(A, None, false, true, 0.0));
+        assert_eq!(t.playback_error.as_deref(), Some("transient"));
+        t.on_state(&state(A, None, false, false, 5.0));
+        assert!(t.started && t.playing());
+        assert!(t.playback_error.is_none());
+        t.note_playback_error("late".into());
+        assert!(t.playback_error.is_none());
     }
 
     #[test]

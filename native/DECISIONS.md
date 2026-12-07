@@ -108,3 +108,8 @@ One line per decision: `Mn: decision`.
 - 0.7.0 Spotify queue: a song played on its own (not from an album or playlist) gives Soloist nothing to line up (`soloist ctl queue` reports an empty queue), so Mosaic's autoplay fills the queue for it from YouTube Music's radio matched on Spotify; with a Spotify album or playlist, Spotify's own queue still leads.
 - 0.7.0: the next track's stream (SoundCloud, YouTube) is resolved in the last 30 s of the playing one and used if under five minutes old, so the change of track doesn't wait on the network. Decoding the next track on the idle deck ahead of time is not done.
 - 0.7.0 Experimental "Mix services in autoplay": a song the playing track's service doesn't have stays in as its YouTube Music version. Independently, autoplay never queues a song (artist + core title) that is already in the queue from any service.
+- 0.7.2: when the window can no longer draw (a storm of failed presents in iced's log, typically a GPU device lost while Windows slept), Mosaic closes and reopens its window in the same place and state, since iced only creates a new graphics device for a window opened after the last one closed.
+- 0.7.2: Track tiles start a standalone queue, and standalone Spotify playback uses Mosaic's autoplay instead of Spotify's album context or up-next list.
+
+- 0.7.2: Spotify web playback errors wait for the track's startup deadline, so successful playback clears transient SDK errors. Overflowing player-bar errors scroll and are also readable on hover.
+- 0.7.2: YouTube bot checks on anonymous playback are reported as playback blocks in Mosaic, with YouTube itself offered as the fallback.

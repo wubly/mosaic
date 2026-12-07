@@ -191,9 +191,20 @@ impl WebPlayer {
         let me = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(LOAD_TIMEOUT).await;
-            let stuck = me.with(|t| t.gen == gen && !t.started).unwrap_or(false);
-            if stuck {
-                me.fail_if_current(gen, TRACK_TIMEOUT.into());
+            let failed = me.with(|t| {
+                if t.gen == gen && !t.started {
+                    let message = t
+                        .playback_error
+                        .take()
+                        .unwrap_or_else(|| TRACK_TIMEOUT.into());
+                    t.clear().map(|target| (target, message))
+                } else {
+                    None
+                }
+            });
+            if let Some(Some((target, message))) = failed {
+                me.send(json!({ "type": "pause" }));
+                (target.fail)(message);
             }
         });
         Ok(())
@@ -484,6 +495,10 @@ impl WebPlayer {
                 let detail = msg["message"].as_str().unwrap_or_default();
                 tracing::warn!("spotify web: {kind} error: {detail}");
                 let message = error_message(kind, detail);
+                if kind == "playback" {
+                    self.with(|t| t.note_playback_error(message));
+                    return;
+                }
                 let starting = self.shared.ready.borrow().is_none();
                 if starting || matches!(kind, "account" | "init") {
                     self.startup_failed(message.clone());

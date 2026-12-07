@@ -137,11 +137,19 @@ impl App {
                 name.into()
             }
         } else {
-            text(self.player.error.clone())
-                .size(14)
-                .style(styles::error_text(p))
-                .wrapping(text::Wrapping::None)
-                .into()
+            let error = &self.player.error;
+            tip(
+                crate::widgets::marquee::marquee(
+                    text(error.as_str())
+                        .size(14)
+                        .style(styles::error_text(p))
+                        .wrapping(text::Wrapping::None)
+                        .into(),
+                    appear::key_of(error),
+                ),
+                error.clone(),
+                p,
+            )
         };
         let thumb_btn = button(self.art(artwork_of(&track), thumb, 16.0))
             .padding(0)

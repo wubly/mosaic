@@ -576,12 +576,12 @@ impl App {
             PlayerInput::Play(track, list) => {
                 let list = list.clone().unwrap_or_else(|| vec![track.clone()]);
                 let index = list.iter().position(|t| t.id == track.id).unwrap_or(0);
-                return Some(self.remote_play(&list, index, track));
+                return Some(self.remote_play(&list, index, track, input));
             }
             PlayerInput::PlayIndex(i) => {
                 let list = self.player.queue.list.clone();
                 let track = list.get(*i)?.clone();
-                return Some(self.remote_play(&list, *i, &track));
+                return Some(self.remote_play(&list, *i, &track, input));
             }
             PlayerInput::AddToQueue(t) | PlayerInput::PlayNext(t)
                 if t.source == Source::Spotify && t.uri.is_some() =>
@@ -604,7 +604,13 @@ impl App {
 
     /// Plays `list` from `index` on the remote device when it's a Spotify track; anything else
     /// plays here, and the remote device pauses.
-    fn remote_play(&mut self, list: &[Track], index: usize, track: &Track) -> Task<Message> {
+    fn remote_play(
+        &mut self,
+        list: &[Track],
+        index: usize,
+        track: &Track,
+        input: &PlayerInput,
+    ) -> Task<Message> {
         match playable_window(list, index) {
             Some((uris, offset)) => {
                 if let Some(r) = self.ui.connect.remote.as_mut() {
@@ -618,20 +624,7 @@ impl App {
             None => {
                 let pause = self.detach(true);
                 self.toast("Only Spotify tracks can play on another device; playing here");
-                let input = match self.player.queue.list.get(index) {
-                    Some(t)
-                        if t.id == track.id
-                            && list.len() == self.player.queue.list.len()
-                            && list
-                                .iter()
-                                .zip(&self.player.queue.list)
-                                .all(|(a, b)| a.id == b.id) =>
-                    {
-                        PlayerInput::PlayIndex(index)
-                    }
-                    _ => PlayerInput::Play(track.clone(), Some(list.to_vec())),
-                };
-                Task::batch([pause, self.player_input(input)])
+                Task::batch([pause, self.player_input(input.clone())])
             }
         }
     }

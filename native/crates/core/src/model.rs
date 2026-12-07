@@ -249,6 +249,8 @@ pub struct Session {
     pub queue: Option<Vec<Track>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standalone_queue: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -266,6 +268,9 @@ impl Session {
         }
         if patch.index.is_some() {
             self.index = patch.index;
+        }
+        if patch.standalone_queue.is_some() {
+            self.standalone_queue = patch.standalone_queue;
         }
         if patch.position.is_some() {
             self.position = patch.position;

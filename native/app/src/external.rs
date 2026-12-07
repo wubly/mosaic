@@ -12,6 +12,9 @@ pub enum External {
     Tray(mosaic_platform::tray::TrayAction),
     /// A line from another launch (`focus` or `open <path>`).
     Instance(String),
+    /// The window stopped drawing for good, usually because the GPU device was lost
+    /// (`logging::PresentWatch`); it has to be closed and opened again.
+    GraphicsLost,
     /// Spotify (Soloist) moved on from one track URI to another by itself.
     #[cfg_attr(not(feature = "spotify"), allow(dead_code))]
     SpotifyMoved {

@@ -126,6 +126,8 @@ pub enum Message {
     TrimImages,
     ToastTick,
     WindowResized(Size),
+    /// Where the window that stopped drawing was, and whether it was minimized: rebuild it there.
+    Reopen(Option<Point>, Option<bool>),
     /// The window's real maximized state, read back after every resize.
     Maximized(bool),
     CloseRequested,
@@ -465,7 +467,9 @@ impl App {
                             8
                         })),
                 ))
-                .then(move |_| window::screenshot(main))
+                // The newest window: the main one may have been rebuilt since (`reopen_window`).
+                .then(|_| window::latest())
+                .then(|id| id.map_or_else(Task::none, window::screenshot))
                 .map(Message::Screenshot),
             );
         }
@@ -1298,6 +1302,16 @@ impl App {
                 self.maximized = max;
                 Task::none()
             }
+            Message::External(External::GraphicsLost) => {
+                tracing::warn!(
+                    "the window can no longer draw (GPU device lost?); opening it again"
+                );
+                let old = self.main;
+                window::position(old).then(move |position| {
+                    window::is_minimized(old).map(move |min| Message::Reopen(position, min))
+                })
+            }
+            Message::Reopen(position, minimized) => self.reopen_window(position, minimized),
             Message::CloseRequested => {
                 if self.tray.is_some() && self.services.config().close_to_tray() {
                     self.ui.hidden = true;
@@ -1552,6 +1566,51 @@ impl App {
             background_color: self.palette().surface,
             text_color: self.palette().on_surface,
         }
+    }
+
+    /// Replaces the main window with a new one in the same place and state. iced drops its GPU
+    /// device when the last window closes and creates a new one for the next window, which is
+    /// the only way back from a lost device (Windows can reset the driver while the PC sleeps).
+    fn reopen_window(&mut self, position: Option<Point>, minimized: Option<bool>) -> Task<Message> {
+        let old = self.main;
+        let mut settings = window_settings();
+        settings.size = self.size;
+        settings.maximized = self.maximized && !self.ui.mini;
+        settings.visible = !self.ui.hidden;
+        // A minimized window on Windows reports (-32000, -32000).
+        if let Some(p) = position.filter(|p| p.x > -10_000.0 && p.y > -10_000.0) {
+            settings.position = window::Position::Specific(p);
+        }
+        if self.ui.mini {
+            settings.min_size = Some(crate::views::now_playing::MINI_MIN);
+            settings.level = window::Level::AlwaysOnTop;
+        }
+        let (main, open) = window::open(settings);
+        self.main = main;
+        // Windows' media controls are tied to the old window's HWND; `PlatformReady` starts
+        // them again for the new one.
+        #[cfg(windows)]
+        {
+            self.media = None;
+        }
+        let opened = open.then(move |id| {
+            #[cfg(target_os = "linux")]
+            let ready = Task::none();
+            #[cfg(not(target_os = "linux"))]
+            let ready = window::run(id, native_hwnd).map(Message::PlatformReady);
+            let minimize = if minimized == Some(true) {
+                window::minimize(id, true)
+            } else {
+                Task::none()
+            };
+            Task::batch([
+                ready,
+                minimize,
+                window::scale_factor(id).map(Message::Rescaled),
+            ])
+        });
+        // Closed first, so the new window gets a new compositor rather than the broken one.
+        window::close(old).chain(opened)
     }
 
     /// Something is moving: springs, page and theme transitions, fades, or motion that lasts as

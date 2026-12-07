@@ -212,6 +212,8 @@ pub struct PlayerController {
     /// The track an autoplay fetch is out for. A fetch for a track no longer playing doesn't
     /// hold back one for the track that is.
     fetching_for: Option<TrackId>,
+    /// A queue started from one track uses Mosaic's autoplay, including for Spotify.
+    pub(crate) standalone_queue: bool,
     /// Tracks this player copied from Spotify's up-next list into the end of the queue; while
     /// nothing else follows the current track, they're kept in step with Spotify's list.
     spotify_tail: Vec<TrackId>,
@@ -258,6 +260,7 @@ impl PlayerController {
             resume_at: 0.0,
             silence: None,
             fetching_for: None,
+            standalone_queue: false,
             spotify_tail: Vec::new(),
             spotify_quiet: None,
             auto_tail: Vec::new(),
@@ -465,6 +468,7 @@ impl PlayerController {
         Some(Effect::SaveSession(Session {
             queue: Some(self.queue.list[from..to].to_vec()),
             index: Some((index - from) as i64),
+            standalone_queue: Some(self.standalone_queue),
             ..Default::default()
         }))
     }
@@ -485,6 +489,7 @@ impl PlayerController {
             list,
             index: index as isize,
         };
+        self.standalone_queue = session.standalone_queue.unwrap_or_default();
         self.track = Some(track);
         self.resume_at = position;
         self.loaded = false;
@@ -816,7 +821,7 @@ impl PlayerController {
 
         let seed = self.queue.current().cloned();
         let on_spotify = seed.as_ref().is_some_and(|t| t.source == Source::Spotify);
-        if on_spotify && !auto && direction > 0 {
+        if on_spotify && !self.standalone_queue && !auto && direction > 0 {
             // Nothing lined up here: Spotify's own next track, which the player then follows.
             fx.push(Effect::SpotifySkip);
             return;
@@ -867,7 +872,7 @@ impl PlayerController {
     fn autoplays(&self, t: &Track) -> bool {
         match t.source {
             Source::SoundCloud | Source::YouTube | Source::Monochrome => true,
-            Source::Spotify => self.spotify_quiet.as_ref() == Some(&t.id),
+            Source::Spotify => self.standalone_queue || self.spotify_quiet.as_ref() == Some(&t.id),
             _ => false,
         }
     }
@@ -923,7 +928,8 @@ impl PlayerController {
         let Some(current) = self.queue.current() else {
             return false;
         };
-        if current.source != Source::Spotify
+        if self.standalone_queue
+            || current.source != Source::Spotify
             || self.settings.repeat != Repeat::Off
             || self.settings.shuffle
         {
@@ -941,7 +947,7 @@ impl PlayerController {
     /// next track takes over as usual.
     fn adopt_spotify(&mut self, from: &str, track: Track, now: Instant, fx: &mut Vec<Effect>) {
         let current = self.track.as_ref().and_then(|t| t.uri.as_deref());
-        if current != Some(from) || self.settings.repeat != Repeat::Off {
+        if self.standalone_queue || current != Some(from) || self.settings.repeat != Repeat::Off {
             return;
         }
         let led = self.spotify_led();
@@ -980,7 +986,8 @@ impl PlayerController {
         let Some(current) = self.queue.current() else {
             return;
         };
-        if current.source != Source::Spotify
+        if self.standalone_queue
+            || current.source != Source::Spotify
             || playing.is_none()
             || current.uri.as_deref() != playing
         {

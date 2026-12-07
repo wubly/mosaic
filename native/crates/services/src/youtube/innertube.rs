@@ -152,19 +152,15 @@ pub fn pick_video(response: &Value) -> Option<VideoStream> {
 /// Why `/player` won't give a stream for this video, as a message for the player bar.
 pub fn refusal(response: &Value) -> String {
     let status = &response["playabilityStatus"];
-    let reason = status["reason"]
-        .as_str()
-        .or_else(|| {
-            status["errorScreen"]["playerErrorMessageRenderer"]["reason"]["simpleText"].as_str()
-        })
-        .unwrap_or("");
+    let reason = refusal_reason(status);
     match status["status"].as_str().unwrap_or("") {
-        "LOGIN_REQUIRED" if reason.contains("bot") => {
-            "YouTube asked for a sign-in to confirm you're not a bot. Try again later.".into()
+        "LOGIN_REQUIRED" if is_bot_check(response) => {
+            "YouTube blocked playback in Mosaic with a bot check. Try opening the track on YouTube."
+                .into()
         }
         "LOGIN_REQUIRED" => format!(
             "YouTube won't play this video without a sign-in{}",
-            suffix(reason)
+            suffix(&reason)
         ),
         "LIVE_STREAM_OFFLINE" => "This YouTube live stream isn't on right now".into(),
         _ if !reason.is_empty() => format!("YouTube: {reason}"),
@@ -172,11 +168,23 @@ pub fn refusal(response: &Value) -> String {
     }
 }
 
-/// The "confirm you're not a bot" refusal, which a fresh visitor id can clear.
+fn refusal_reason(status: &Value) -> String {
+    status["reason"]
+        .as_str()
+        .filter(|reason| !reason.trim().is_empty())
+        .map_or_else(
+            || runs_text(&status["errorScreen"]["playerErrorMessageRenderer"]["reason"]),
+            str::to_string,
+        )
+}
+
+/// The "confirm you're not a bot" refusal, which a fresh visitor id can sometimes clear.
 fn is_bot_check(response: &Value) -> bool {
     let status = &response["playabilityStatus"];
     status["status"].as_str() == Some("LOGIN_REQUIRED")
-        && status["reason"].as_str().is_some_and(|r| r.contains("bot"))
+        && refusal_reason(status)
+            .to_ascii_lowercase()
+            .contains("not a bot")
 }
 
 fn suffix(reason: &str) -> String {
@@ -453,7 +461,10 @@ mod tests {
     #[test]
     fn refusals_read_as_messages() {
         let bot = json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you're not a bot"}});
-        assert!(refusal(&bot).contains("not a bot"));
+        assert_eq!(
+            refusal(&bot),
+            "YouTube blocked playback in Mosaic with a bot check. Try opening the track on YouTube."
+        );
         let gone =
             json!({"playabilityStatus": {"status": "UNPLAYABLE", "reason": "Video unavailable"}});
         assert_eq!(refusal(&gone), "YouTube: Video unavailable");
@@ -508,8 +519,18 @@ mod tests {
     fn only_the_bot_refusal_counts_as_a_bot_check() {
         let bot = json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you’re not a bot"}});
         assert!(is_bot_check(&bot));
+        let nested = json!({"playabilityStatus": {
+            "status": "LOGIN_REQUIRED",
+            "reason": "",
+            "errorScreen": {"playerErrorMessageRenderer": {"reason": {"runs": [
+                {"text": "Sign in to confirm "}, {"text": "you’re not a bot"}
+            ]}}}
+        }});
+        assert!(is_bot_check(&nested));
+        assert_eq!(refusal(&nested), refusal(&bot));
         let age = json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm your age"}});
         assert!(!is_bot_check(&age));
+        assert!(refusal(&age).contains("confirm your age"));
         assert!(!is_bot_check(
             &json!({"playabilityStatus": {"status": "UNPLAYABLE", "reason": "not a bot"}})
         ));
