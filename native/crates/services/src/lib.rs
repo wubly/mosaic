@@ -29,10 +29,14 @@ pub(crate) struct Inner {
     pub lyrics: lyrics::State,
     pub images: images::State,
     pub spotify: spotify::auth::State,
+    pub spotify_radio: spotify::radio::State,
     pub youtube: youtube::auth::State,
     /// Whether Spotify decides what plays after the current Spotify track (nothing of Mosaic's
     /// own follows it). See `Services::set_spotify_leads`.
     pub spotify_leads: std::sync::atomic::AtomicBool,
+    /// Whether the playing Spotify track may start inside its album as the context. False for
+    /// a track started on its own, so Spotify autoplays from it instead of playing the album.
+    pub spotify_context: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone)]
@@ -51,6 +55,7 @@ impl Services {
             inner: Arc::new(Inner {
                 http: http::build_client()?,
                 spotify: spotify::auth::State::load(&dirs),
+                spotify_radio: Default::default(),
                 youtube: youtube::auth::State::load(&dirs),
                 dirs,
                 config,
@@ -59,6 +64,7 @@ impl Services {
                 lyrics: lyrics::State::default(),
                 images: images::State::new(),
                 spotify_leads: Default::default(),
+                spotify_context: std::sync::atomic::AtomicBool::new(true),
             }),
         })
     }
@@ -74,6 +80,18 @@ impl Services {
     pub fn spotify_leads(&self) -> bool {
         self.inner
             .spotify_leads
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn set_spotify_context(&self, on: bool) {
+        self.inner
+            .spotify_context
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn spotify_context(&self) -> bool {
+        self.inner
+            .spotify_context
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 

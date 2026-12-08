@@ -6,6 +6,7 @@ pub mod library;
 pub mod matcher;
 #[cfg(feature = "spotify")]
 pub mod playback;
+pub mod radio;
 #[cfg(feature = "spotify")]
 pub mod soloist;
 pub mod url;

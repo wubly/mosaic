@@ -296,6 +296,29 @@ async fn dispatch(dirs: Dirs, cmd: &[String]) -> Result<()> {
                 None => println!("no active device"),
             }
         }
+        // Spotify's song radio for a track id, through the web player's token (see
+        // `spotify::radio`). Prints the radio's playlist, never the token.
+        "sp-radio" => {
+            let id = arg(1)?.trim_start_matches("spotify:track:");
+            let started = std::time::Instant::now();
+            match services
+                .spotify_song_radio(&format!("spotify:track:{id}"))
+                .await
+            {
+                Ok(list) => println!(
+                    "radio {list} ({} ms, signed in: {})",
+                    started.elapsed().as_millis(),
+                    services.spotify_web_signed_in()
+                ),
+                Err(e) => println!("ERROR: {e}"),
+            }
+        }
+        // Signs in to Spotify's web player (the window song radio borrows its token from).
+        "sp-web-signin" => match services.spotify_web_sign_in().await {
+            Ok(true) => println!("signed in"),
+            Ok(false) => println!("not signed in (window closed first)"),
+            Err(e) => println!("ERROR: {e}"),
+        },
         "sp-raw" => {
             let q: Vec<(&str, String)> = cmd[2..]
                 .iter()

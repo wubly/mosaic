@@ -113,3 +113,4 @@ One line per decision: `Mn: decision`.
 
 - 0.7.2: Spotify web playback errors wait for the track's startup deadline, so successful playback clears transient SDK errors. Overflowing player-bar errors scroll and are also readable on hover.
 - 0.7.2: YouTube bot checks on anonymous playback are reported as playback blocks in Mosaic, with YouTube itself offered as the fallback.
+- 0.7.2: a Spotify track played on its own is no longer a standalone queue: it plays inside Spotify's own song radio, fetched with a token borrowed from open.spotify.com in a hidden web view (`spotify::radio`), since Spotify refuses song radio and stations to Mosaic's own Spotify app. Spotify then leads the queue; Mosaic's autoplay only steps in when there's no radio or Spotify has nothing lined up. This reverses the Spotify half of the 0.7.2 standalone-queue entry.

@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use mosaic_audio::Command;
-use mosaic_core::model::Track;
+use mosaic_core::model::{Source, Track};
 
 use super::{Effect, LoadOpts, PlayerController, Stream, STAT_AFTER};
 
@@ -111,7 +111,10 @@ impl PlayerController {
         now: Instant,
         fx: &mut Vec<Effect>,
     ) {
-        self.standalone_queue = list.is_none();
+        // A Spotify track on its own still lets Spotify line up what follows; if it has
+        // nothing, `spotify_quiet` hands over to Mosaic's autoplay.
+        self.lone_start = list.is_none();
+        self.standalone_queue = list.is_none() && target.source != Source::Spotify;
         self.spotify_tail.clear();
         self.spotify_quiet = None;
         self.auto_tail.clear();

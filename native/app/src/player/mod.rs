@@ -215,6 +215,9 @@ pub struct PlayerController {
     fetching_for: Option<TrackId>,
     /// A queue started from one track uses Mosaic's autoplay, including for Spotify.
     pub(crate) standalone_queue: bool,
+    /// The queue was started from a single track (not an album or playlist), so a Spotify
+    /// track plays on its own and Spotify autoplays from it, instead of playing its album.
+    lone_start: bool,
     /// Tracks this player copied from Spotify's up-next list into the end of the queue; while
     /// nothing else follows the current track, they're kept in step with Spotify's list.
     spotify_tail: Vec<TrackId>,
@@ -262,6 +265,7 @@ impl PlayerController {
             silence: None,
             fetching_for: None,
             standalone_queue: false,
+            lone_start: false,
             spotify_tail: Vec::new(),
             spotify_quiet: None,
             auto_tail: Vec::new(),
@@ -923,6 +927,11 @@ impl PlayerController {
         &self.spotify_tail
     }
 
+    /// Whether a Spotify track may start inside its album (see `lone_start`).
+    pub fn spotify_context_ok(&self) -> bool {
+        !self.lone_start
+    }
+
     /// Whether Spotify decides what follows: a Spotify track is playing and nothing after it
     /// here is Mosaic's own (only what was copied from Spotify's up-next list).
     pub fn spotify_led(&self) -> bool {
@@ -994,27 +1003,28 @@ impl PlayerController {
         {
             return;
         }
-        if tracks.is_empty() {
-            // Nothing lined up on Spotify's side: autoplay here, like the other services.
+        let current_id = current.id.clone();
+        let mut fresh: Vec<Track> = Vec::new();
+        for t in tracks {
+            if t.id != current_id && !fresh.iter().any(|f| f.id == t.id) {
+                fresh.push(t);
+            }
+        }
+        if fresh.is_empty() {
+            // Nothing lined up on Spotify's side (a lone track's list only repeats it):
+            // autoplay here, like the other services.
             if self.spotify_quiet.as_ref() != Some(&current.id) {
                 self.spotify_quiet = Some(current.id.clone());
                 self.top_up_autoplay(fx);
             }
             return;
         }
-        let current_id = current.id.clone();
         let after = self.queue.index as usize + 1;
         let ours = self.queue.list[after..]
             .iter()
             .all(|t| self.spotify_tail.contains(&t.id));
         if !ours {
             return;
-        }
-        let mut fresh: Vec<Track> = Vec::new();
-        for t in tracks {
-            if t.id != current_id && !fresh.iter().any(|f| f.id == t.id) {
-                fresh.push(t);
-            }
         }
         let same = self.queue.list[after..].len() == fresh.len()
             && self.queue.list[after..]

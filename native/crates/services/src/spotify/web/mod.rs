@@ -82,6 +82,17 @@ fn error_message(kind: &str, message: &str) -> String {
     }
 }
 
+/// Spotify's up-next list from `/me/player/queue`, without its echoes of the playing track:
+/// a track started on its own (`uris`, no context) comes back as that track repeated, which
+/// means nothing is lined up after it.
+pub(crate) fn up_next(playing: Option<&str>, queue: &Value) -> Vec<mosaic_core::model::Track> {
+    let mut tracks = super::web_api::usable(super::web_api::items(queue));
+    tracks.retain(|t| t.uri.is_some() && t.uri.as_deref() != playing);
+    let mut seen = std::collections::HashSet::new();
+    tracks.retain(|t| seen.insert(t.id.clone()));
+    tracks
+}
+
 impl WebPlayer {
     fn with<R>(&self, f: impl FnOnce(&mut Tracker) -> R) -> Option<R> {
         self.shared.tracker.lock().ok().map(|mut t| f(&mut t))
@@ -167,7 +178,10 @@ impl WebPlayer {
             self.spawn_feeder(gen);
             return Ok(());
         }
-        let context = if leads {
+        // A track started on its own plays inside Spotify's song radio for it, so Spotify
+        // carries on as in its own apps; one from an album or playlist plays inside that.
+        let radio = leads && !self.shared.services.spotify_context();
+        let context = if leads && !radio {
             context.map(str::to_string)
         } else {
             None
@@ -180,10 +194,23 @@ impl WebPlayer {
         let me = self.clone();
         let uri = uri.to_string();
         tokio::spawn(async move {
-            if let Err(e) = me
+            let mut context = context;
+            if radio {
+                context = me.song_radio(&uri).await;
+            }
+            tracing::debug!("spotify web: starting {uri} in {context:?}");
+            let mut result = me
                 .start_track(&device, &uri, context.as_deref(), position_ms)
-                .await
-            {
+                .await;
+            if radio && context.is_some() {
+                if let Err(e) = &result {
+                    // The radio may not hold the seed itself: play the track alone instead.
+                    tracing::info!("spotify web: song radio refused ({e}), playing alone");
+                    result = me.start_track(&device, &uri, None, position_ms).await;
+                }
+            }
+            if let Err(e) = result {
+                tracing::warn!("spotify web: start failed: {e}");
                 me.fail_if_current(gen, e.to_string());
             }
         });
@@ -208,6 +235,23 @@ impl WebPlayer {
             }
         });
         Ok(())
+    }
+
+    /// Spotify's song radio for `uri`, if it comes quickly; otherwise the track plays alone
+    /// (and Mosaic's own autoplay follows it).
+    async fn song_radio(&self, uri: &str) -> Option<String> {
+        const WAIT: Duration = Duration::from_secs(6);
+        match tokio::time::timeout(WAIT, self.shared.services.spotify_song_radio(uri)).await {
+            Ok(Ok(list)) => Some(list),
+            Ok(Err(e)) => {
+                tracing::info!("spotify web: no song radio for {uri}: {e}");
+                None
+            }
+            Err(_) => {
+                tracing::info!("spotify web: song radio for {uri} took too long");
+                None
+            }
+        }
     }
 
     /// Asks Spotify to play this track on our device: alone when Mosaic's queue decides what's
@@ -324,6 +368,10 @@ impl WebPlayer {
     /// Spotify's up-next list and the track it's for, as last fetched; asks for a fresh one
     /// when it's stale. Empty until the first answer.
     pub fn queue(&self) -> (Option<String>, Vec<mosaic_core::model::Track>) {
+        // A stopped player has nothing playing: don't spend Web API calls asking.
+        if !self.alive() {
+            return Default::default();
+        }
         let stale = self
             .with(|t| {
                 let stale = t.queue_asked.is_none_or(|at| at.elapsed() >= QUEUE_REFRESH);
@@ -346,7 +394,12 @@ impl WebPlayer {
                         let playing = json["currently_playing"]["uri"]
                             .as_str()
                             .map(str::to_string);
-                        let tracks = super::web_api::usable(super::web_api::items(&json["queue"]));
+                        let tracks = up_next(playing.as_deref(), &json["queue"]);
+                        tracing::debug!(
+                            "spotify web: queue for {playing:?}: {} listed, {} usable",
+                            json["queue"].as_array().map_or(0, Vec::len),
+                            tracks.len()
+                        );
                         me.with(|t| t.queue = (playing, tracks));
                     }
                     Err(e) => tracing::debug!("spotify web: no queue: {e}"),
@@ -553,6 +606,8 @@ impl Services {
         if !self.spotify_can_stream() {
             bail!(NOT_STREAMING);
         }
+        // Song radio needs a web player token; fetch it while the player starts.
+        self.spotify_web_warm();
         let data_dir = self.inner.dirs.images().with_file_name("spotify-web");
         std::fs::create_dir_all(&data_dir)?;
 

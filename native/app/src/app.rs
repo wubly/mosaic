@@ -575,6 +575,8 @@ impl App {
             self.ui.connect.played_here = true;
         }
         self.services.set_spotify_leads(self.player.spotify_led());
+        self.services
+            .set_spotify_context(self.player.spotify_context_ok());
         let after = self.player.track.as_ref().map(|t| t.id.clone());
         let task = Task::batch([
             self.run_effects(fx),

@@ -14,6 +14,7 @@ mod player;
 mod resolve;
 #[cfg(all(feature = "spotify", any(windows, target_os = "macos")))]
 mod spotify_host;
+mod spotify_web_token;
 mod text_measure;
 mod theme;
 mod video;
@@ -34,6 +35,10 @@ fn main() -> anyhow::Result<()> {
     #[cfg(all(feature = "spotify", any(windows, target_os = "macos")))]
     if std::env::args().nth(1).as_deref() == Some("--spotify-host") {
         return spotify_host::run();
+    }
+    // Spotify's own web player, which Mosaic starts for itself to borrow its token.
+    if std::env::args().nth(1).as_deref() == Some("--spotify-web-token") {
+        return spotify_web_token::run();
     }
     // The visible YouTube Music sign-in window Mosaic starts for itself.
     if std::env::args().nth(1).as_deref() == Some("--youtube-signin") {
