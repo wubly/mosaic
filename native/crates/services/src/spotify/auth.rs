@@ -73,6 +73,22 @@ impl State {
     }
 }
 
+/// The signed-in user from `GET /me`. Since February 2026 Spotify leaves `product` and
+/// `country` out for development-mode apps, so a missing `product` counts as Premium (such an
+/// app's owner needs Premium anyway; playback still reports a free account when it fails).
+fn profile_from(me: &Value) -> Profile {
+    Profile {
+        id: me["id"].as_str().unwrap_or_default().to_string(),
+        name: me["display_name"]
+            .as_str()
+            .or_else(|| me["id"].as_str())
+            .unwrap_or_default()
+            .to_string(),
+        country: me["country"].as_str().unwrap_or("US").to_string(),
+        premium: me["product"].as_str().is_none_or(|p| p == "premium"),
+    }
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -279,17 +295,12 @@ impl Services {
     }
 
     async fn spotify_load_profile(&self) -> Option<Profile> {
-        let me = self.spotify_api("/me", &[]).await.ok()?;
-        let profile = Profile {
-            id: me["id"].as_str().unwrap_or_default().to_string(),
-            name: me["display_name"]
-                .as_str()
-                .or_else(|| me["id"].as_str())
-                .unwrap_or_default()
-                .to_string(),
-            country: me["country"].as_str().unwrap_or("US").to_string(),
-            premium: me["product"].as_str() == Some("premium"),
-        };
+        let me = self
+            .spotify_api("/me", &[])
+            .await
+            .inspect_err(|e| tracing::warn!("spotify: can't load the profile: {e}"))
+            .ok()?;
+        let profile = profile_from(&me);
         *self.inner.spotify.profile.lock().ok()? = Some(profile.clone());
         Some(profile)
     }

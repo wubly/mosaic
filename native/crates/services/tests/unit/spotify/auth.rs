@@ -30,3 +30,15 @@ fn random_values_are_urlsafe_and_distinct() {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
 }
+
+#[test]
+fn a_profile_without_a_product_counts_as_premium() {
+    let me = serde_json::json!({ "id": "u1", "display_name": "U" });
+    assert!(
+        profile_from(&me).premium,
+        "Spotify no longer sends it to dev-mode apps"
+    );
+    let free = serde_json::json!({ "id": "u1", "product": "free" });
+    assert!(!profile_from(&free).premium);
+    assert!(profile_from(&serde_json::json!({ "product": "premium" })).premium);
+}
