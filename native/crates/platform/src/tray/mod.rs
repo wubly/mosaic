@@ -58,23 +58,5 @@ pub fn start(icon: &TrayIcon, on_action: OnAction) -> Result<Tray, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn menu_matches_the_electron_tray() {
-        let labels: Vec<_> = MENU.iter().map(|m| m.map(|(_, l)| l)).collect();
-        assert_eq!(
-            labels,
-            [
-                Some("Open Mosaic"),
-                None,
-                Some("Play / pause"),
-                Some("Next"),
-                Some("Previous"),
-                None,
-                Some("Quit")
-            ]
-        );
-    }
-}
+#[path = "../../tests/unit/tray.rs"]
+mod tests;

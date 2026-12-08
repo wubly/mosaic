@@ -9,6 +9,7 @@ mod load;
 mod queue_ops;
 mod sleep;
 #[cfg(test)]
+#[path = "../../tests/unit/player.rs"]
 mod tests;
 
 use std::time::{Duration, Instant};
