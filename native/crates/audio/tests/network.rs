@@ -184,7 +184,15 @@ fn hls_plays_segments_in_order_and_seeks() {
     };
     assert_eq!(duration, Some(3.0));
 
-    let out = mono(&rig.render_secs(3.4));
+    // Offline rendering outruns the decoder thread, so render in small chunks and give it time
+    // to refill; one big render underruns on slow runners (Windows CI) and yields silence gaps.
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let mut stereo = Vec::new();
+    for _ in 0..34 {
+        stereo.extend(rig.render_secs(0.1));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = mono(&stereo);
     let tone = |from: f32, to: f32| {
         peak_freq(
             &out[(from * 48_000.0) as usize..(to * 48_000.0) as usize],
