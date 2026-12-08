@@ -7,3 +7,4 @@
 - adjusted way songs are played from search and home carousels
 - fixed a bug where spotify would throw an error message and still play a song
 - fixed youtube sometimes asking for sign in to confirm youre not a bot
+-
