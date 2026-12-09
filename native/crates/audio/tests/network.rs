@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use common::*;
 use mosaic_audio::{Command, DeckId, Event, SourceSpec};
@@ -108,6 +109,25 @@ fn load_source(rig: &mut Rig, source: SourceSpec, start_at: f64) {
     });
 }
 
+fn assert_http_tone(rig: &mut Rig, expected_hz: f32, phase: &str) {
+    // Ready and Seeked can arrive before the decoder has supplied audio for the new position.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        let samples = mono(&rig.render_secs(0.25));
+        let level = rms(&samples);
+        if level > 0.2 {
+            let peak = peak_freq(&samples, 400.0, 900.0);
+            assert!(
+                (peak - expected_hz).abs() <= 2.0,
+                "{phase}: expected {expected_hz} Hz, got {peak} Hz (RMS {level})"
+            );
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{phase}: timed out waiting for audible HTTP playback");
+}
+
 #[test]
 fn http_source_plays_and_seeks_with_range_requests() {
     let mut routes = HashMap::new();
@@ -130,18 +150,14 @@ fn http_source_plays_and_seeks_with_range_requests() {
         unreachable!()
     };
     assert!(duration.is_some_and(|d| (d - 300.0).abs() < 0.5));
-    let first = mono(&rig.render_secs(1.0));
-    assert!((peak_freq(&first[9600..], 400.0, 900.0) - 440.0).abs() <= 2.0);
+    assert_http_tone(&mut rig, 440.0, "initial playback");
 
     rig.engine.send(Command::Seek {
         deck: DeckId::A,
         secs: 290.0,
     });
     rig.wait_for("seeked", |e| matches!(e, Event::Seeked { .. }));
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    let after = mono(&rig.render_secs(1.0));
-    let f = peak_freq(&after[9600..], 400.0, 900.0);
-    assert!((f - 880.0).abs() <= 2.0, "peak {f} rms {}", rms(&after));
+    assert_http_tone(&mut rig, 880.0, "after seeking");
     assert!(
         server
             .requests
