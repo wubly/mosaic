@@ -53,7 +53,17 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libxkbcommon-dev libwayland-dev libfuse2 file
       - run: cargo install cargo-packager --locked --version "$PACKAGER_VERSION"
       - run: cargo build --release -p mosaic
-      - run: cargo packager --release -p mosaic -f appimage,deb
+      - name: Package Linux installers
+        run: |
+          # cargo-packager 0.11.8 downloads AppRun without execute bits for group and others.
+          # Prepopulate its cache with the same launcher and the mode appimagetool requires.
+          appimage_tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/AppRun-x86_64" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          install -D -m 0755 "$RUNNER_TEMP/AppRun-x86_64" "$appimage_tools/AppRun-x86_64"
+          umask 022
+          cargo packager --release -p mosaic -f appimage,deb
       - name: Collect
         run: |
           mkdir -p ../dist
