@@ -469,7 +469,7 @@ impl App {
             .align_y(Alignment::Center);
         for (s, label) in Sort::ALL {
             sorts = sorts.push(
-                button(text(label).size(13))
+                button(container(text(label).size(13)).center_y(Length::Fill))
                     .height(32)
                     .padding([0, 14])
                     .style(styles::chip(p, l.sort == s))

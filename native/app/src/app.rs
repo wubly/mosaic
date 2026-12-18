@@ -1169,6 +1169,9 @@ impl App {
                 let t = self.player.time;
                 let (_, shown) =
                     crate::views::player_bar::shown_times(t.current, t.duration, t.offset, t.tail);
+                if shown <= 0.0 {
+                    return Task::none();
+                }
                 self.pos_at = self.now;
                 let seek = self.player_input(PlayerInput::Seek(f64::from(f) * shown + t.offset));
                 Task::batch([seek, self.lyrics_tick()])

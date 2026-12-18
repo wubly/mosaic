@@ -130,7 +130,17 @@ impl SymphoniaStream {
             .zip(time_base)
             .and_then(|(d, tb)| tb.calc_duration(d))
             .map(|t| t.as_secs_f64());
-        let duration = from_frames.or(from_duration).or(duration_hint);
+        // WebM stores the duration on the container instead of the audio track.
+        let media = format.media_info();
+        let from_container = media
+            .duration
+            .zip(media.time_base)
+            .and_then(|(d, tb)| tb.calc_duration(d))
+            .map(|t| t.as_secs_f64());
+        let duration = [from_frames, from_duration, from_container, duration_hint]
+            .into_iter()
+            .flatten()
+            .find(|d| *d > 0.0);
 
         Ok(SymphoniaStream {
             track_id: track.id,
@@ -310,7 +320,12 @@ fn poll(ctx: &DecoderCtx) -> Result<(), Interrupt> {
 
 fn push_marker(rings: &mut Rings, ctx: &DecoderCtx, marker: Marker) -> Result<(), Interrupt> {
     loop {
-        poll(ctx)?;
+        // Flush must leave later seeks queued for the decode loop.
+        if marker.kind == MarkerKind::Pos {
+            poll(ctx)?;
+        } else if ctx.stop.load(Ordering::Relaxed) {
+            return Err(Interrupt::Stop);
+        }
         match rings.markers.push(marker) {
             Ok(()) => return Ok(()),
             Err(PushError::Full(_)) => std::thread::sleep(Duration::from_millis(2)),
@@ -520,8 +535,8 @@ fn open_stream(ctx: &DecoderCtx) -> Result<Box<dyn AudioStream>, Result<StreamEr
         return Err(Ok(StreamError::new(e.to_string())));
     }
     loop {
-        if let Err(i) = poll(ctx) {
-            return Err(Err(Outcome::from(i)));
+        if ctx.stop.load(Ordering::Relaxed) {
+            return Err(Err(Outcome::Stopped));
         }
         match rx.recv_timeout(Duration::from_millis(20)) {
             Ok(result) => return result.map_err(Ok),
@@ -580,6 +595,9 @@ pub(crate) fn run(ctx: DecoderCtx, mut rings: Rings) -> Rings {
     let mut last_pos = ctx.start_at;
 
     'outer: loop {
+        if let Some(DecCmd::Seek { secs, epoch }) = ctx.cmds.try_iter().last() {
+            pending_seek = Some((secs, Some(epoch)));
+        }
         if let Some((secs, epoch)) = pending_seek.take() {
             match stream.seek(secs) {
                 Ok(reached) => {

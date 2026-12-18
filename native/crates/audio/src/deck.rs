@@ -181,7 +181,12 @@ impl DeckPlayer {
 
     /// Waits for the decoder's flush marker, then drops everything queued before it.
     fn resync(&mut self) {
-        while let Ok(m) = self.markers.pop() {
+        while let Ok(&m) = self.markers.peek() {
+            // A seek can arrive between sync_epoch and either marker loop.
+            if m.epoch > self.seen_epoch {
+                return;
+            }
+            let _ = self.markers.pop();
             if m.kind != MarkerKind::Flush || m.epoch != self.seen_epoch {
                 continue;
             }
@@ -208,6 +213,9 @@ impl DeckPlayer {
     fn publish_position(&mut self, rate: u32, speed: f32) {
         while let Ok(m) = self.markers.peek() {
             let m = *m;
+            if m.epoch > self.seen_epoch {
+                return;
+            }
             if m.epoch != self.seen_epoch || m.kind == MarkerKind::Flush {
                 let _ = self.markers.pop();
             } else if m.frame <= self.popped {

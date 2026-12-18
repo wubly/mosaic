@@ -351,3 +351,38 @@ fn push_source_plays_resampled_audio_and_ends_when_the_producer_finishes() {
         }
     )));
 }
+
+#[test]
+fn rapid_seeks_resume_at_the_last_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(
+        dir.path(),
+        "burst.wav",
+        48_000,
+        &[(440.0, 3.0), (880.0, 3.0)],
+        0.5,
+    );
+    let mut rig = Rig::new();
+    rig.load(DeckId::A, &wav, 0.0, true, 0);
+    rig.wait_for("playing", |e| matches!(e, Event::Playing { .. }));
+    rig.render_secs(0.2);
+    for (i, secs) in [2.0, 0.5].into_iter().cycle().take(100).enumerate() {
+        rig.engine.send(Command::Seek {
+            deck: DeckId::A,
+            secs,
+        });
+        if i % 5 == 0 {
+            rig.render_secs(0.01);
+        }
+    }
+    rig.engine.send(Command::Seek {
+        deck: DeckId::A,
+        secs: 4.0,
+    });
+    rig.wait_for(
+        "final seek",
+        |e| matches!(e, Event::Position { secs, .. } if (*secs - 4.0).abs() < 0.3),
+    );
+    let out = mono(&rig.render_secs(0.5));
+    assert!((peak_freq(&out[4800..], 400.0, 900.0) - 880.0).abs() <= 2.0);
+}

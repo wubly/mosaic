@@ -328,3 +328,40 @@ fn unreachable_http_reports_error() {
     );
     rig.wait_for("error", |e| matches!(e, Event::Error { .. }));
 }
+
+#[test]
+fn webm_without_a_catalog_duration_seeks_both_ways() {
+    // Six seconds of Opus, switching from 440 to 880 Hz halfway through.
+    let bytes = include_bytes!("fixtures/seek.webm").to_vec();
+    let server = serve(HashMap::from([("/audio".into(), (200, bytes))]));
+    let mut rig = Rig::new();
+    load_source(
+        &mut rig,
+        SourceSpec::Http {
+            url: format!("{}/audio", server.base),
+        },
+        0.0,
+    );
+    let Event::Ready { duration, .. } = rig.wait_for("ready", |e| matches!(e, Event::Ready { .. }))
+    else {
+        unreachable!()
+    };
+    assert!(
+        duration.is_some_and(|d| (d - 6.0).abs() < 0.1),
+        "{duration:?}"
+    );
+    assert_http_tone(&mut rig, 440.0, "start");
+    for (secs, hz) in [(4.0, 880.0), (1.0, 440.0), (4.5, 880.0)] {
+        rig.engine.send(Command::Seek {
+            deck: DeckId::A,
+            secs,
+        });
+        let event = rig.wait_for("seek", |e| {
+            matches!(e, Event::Seeked { .. } | Event::Error { .. })
+        });
+        assert!(matches!(event, Event::Seeked { .. }), "{event:?}");
+        assert_http_tone(&mut rig, hz, "seek");
+        rig.drain();
+        assert!(rig.seen.iter().any(|e| matches!(e, Event::Position { secs: position, .. } if *position > secs + 0.1 && *position < secs + 0.5)));
+    }
+}
