@@ -85,3 +85,13 @@ async fn the_socket_needs_our_origin_and_the_secret() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(count.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn the_page_starts_at_mosaics_volume() {
+    let url = Bridge { port: 4000 }.page_url("abc", 0.25);
+    assert_eq!(url, "http://127.0.0.1:4000/player#s=abc&v=0.250");
+    assert!(
+        !PAGE.contains("volume: 1.0"),
+        "the player must not start at full volume"
+    );
+}

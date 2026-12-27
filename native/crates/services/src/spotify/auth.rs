@@ -344,6 +344,13 @@ impl Services {
             *p = None;
         }
         let _ = std::fs::remove_file(self.inner.dirs.file(AUTH_FILE));
+        // librespot's sign-in is for the same account.
+        self.librespot_forget();
+    }
+
+    /// Deletes librespot's saved sign-in.
+    pub(crate) fn librespot_forget(&self) {
+        let _ = std::fs::remove_file(self.inner.dirs.file("librespot").join("credentials.json"));
     }
 
     /// Runs the browser sign-in. `open` is handed the authorize URL once the callback port is bound.

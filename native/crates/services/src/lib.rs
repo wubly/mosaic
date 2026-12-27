@@ -37,6 +37,9 @@ pub(crate) struct Inner {
     /// Whether the playing Spotify track may start inside its album as the context. False for
     /// a track started on its own, so Spotify autoplays from it instead of playing the album.
     pub spotify_context: std::sync::atomic::AtomicBool,
+    /// Mosaic's volume (0..1 as f32 bits), for Spotify players that play to the system
+    /// themselves: one that starts later must not start at full volume.
+    pub spotify_volume: std::sync::atomic::AtomicU32,
 }
 
 #[derive(Clone)]
@@ -65,6 +68,7 @@ impl Services {
                 images: images::State::new(),
                 spotify_leads: Default::default(),
                 spotify_context: std::sync::atomic::AtomicBool::new(true),
+                spotify_volume: std::sync::atomic::AtomicU32::new(1.0f32.to_bits()),
             }),
         })
     }
@@ -93,6 +97,23 @@ impl Services {
         self.inner
             .spotify_context
             .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Remembers Mosaic's volume for the Spotify player that runs next. A running one is told
+    /// through `SpotifyPlayback::set_volume`.
+    pub fn set_spotify_volume(&self, v: f64) {
+        self.inner.spotify_volume.store(
+            (v.clamp(0.0, 1.0) as f32).to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    pub fn spotify_volume(&self) -> f64 {
+        f64::from(f32::from_bits(
+            self.inner
+                .spotify_volume
+                .load(std::sync::atomic::Ordering::Relaxed),
+        ))
     }
 
     pub fn dirs(&self) -> &Dirs {

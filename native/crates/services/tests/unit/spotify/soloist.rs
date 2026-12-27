@@ -227,3 +227,94 @@ fn settings_need_a_key_and_a_bad_path_finds_nothing() {
     .configured());
     assert!(find_binary("/definitely/not/here/soloist").is_none());
 }
+
+#[test]
+fn every_platform_gets_its_own_build() {
+    assert_eq!(
+        build_file("windows", "x86_64"),
+        Some("soloist_release_windows_x86_64.zip")
+    );
+    assert_eq!(
+        build_file("macos", "aarch64"),
+        Some("soloist_release_osx_arm64.tar.gz")
+    );
+    assert_eq!(build_file("macos", "x86_64"), None, "no Intel Mac build");
+    assert_eq!(
+        build_file("linux", "x86_64"),
+        Some("soloist_release_x86_64.tar.gz")
+    );
+}
+
+#[test]
+fn settings_saved_before_the_choice_existed_keep_the_web_view() {
+    let old: SoloistSettings = serde_json::from_str(r#"{"path":"","apiKey":"k"}"#).unwrap();
+    assert!(old.configured() && !old.enabled);
+}
+
+/// Packs `name` (with `body`) into an archive like Spotify's: a zip on Windows, else a tar.gz.
+fn archive(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let src = dir.join(format!("src-{body}"));
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join(name), body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(src.join(name), mode).unwrap();
+    }
+    let (file, tar, format) = if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap();
+        let tar = Path::new(&root).join("System32").join("tar.exe");
+        (format!("{body}.zip"), tar, "-acf")
+    } else {
+        (format!("{body}.tar.gz"), PathBuf::from("tar"), "-czf")
+    };
+    let out = dir.join(file);
+    let status = std::process::Command::new(tar)
+        .arg(format)
+        .arg(&out)
+        .arg("-C")
+        .arg(&src)
+        .arg(name)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    out
+}
+
+#[tokio::test]
+async fn a_downloaded_build_is_unpacked_and_replaces_the_old_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let services = Services::new(
+        mosaic_core::storage::Dirs::with_root(dir.path().join("data")),
+        Arc::default(),
+    )
+    .unwrap();
+    for body in ["one", "two"] {
+        let file = archive(dir.path(), EXE, body);
+        let unpacked = dir.path().join(format!("unpacked-{body}"));
+        std::fs::create_dir_all(&unpacked).unwrap();
+        let exe = services.soloist_place(&file, &unpacked).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), body);
+        assert_eq!(
+            services.soloist_binary(&SoloistSettings::default()),
+            Some(exe),
+            "Mosaic's own copy is what runs"
+        );
+    }
+
+    // An archive without the program leaves the installed one alone.
+    let file = archive(dir.path(), "readme", "three");
+    let unpacked = dir.path().join("unpacked-three");
+    std::fs::create_dir_all(&unpacked).unwrap();
+    assert!(services.soloist_place(&file, &unpacked).await.is_err());
+    assert!(services.soloist_installed(&SoloistSettings::default()));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_process_is_known_by_its_program_name() {
+    let name = process_name(&std::process::id().to_string()).unwrap();
+    assert!(name.to_lowercase().ends_with(".exe"), "{name}");
+    assert_eq!(process_name("4294967292"), None);
+}

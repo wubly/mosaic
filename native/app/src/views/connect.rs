@@ -1026,6 +1026,7 @@ async fn own_device(services: &mosaic_services::Services) -> Option<String> {
 fn stop_own_player(services: &mosaic_services::Services) -> Task<Message> {
     #[cfg(feature = "spotify")]
     {
+        mosaic_services::spotify::playback::cancel_loads();
         let services = services.clone();
         Task::future(async move {
             if let Some(pb) = services.spotify_playback_current().await {

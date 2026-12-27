@@ -70,3 +70,23 @@ async fn net_monochrome_radio() {
     assert!(radio.len() >= 10, "only {} tracks", radio.len());
     assert!(radio.iter().all(|t| t.id != seed.id));
 }
+
+/// Downloads Spotify's current Soloist build (about 10 MB) into a temp folder and runs it.
+#[cfg(feature = "spotify")]
+#[tokio::test]
+#[ignore = "network"]
+async fn net_soloist_installs_and_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let services = Services::new(
+        mosaic_core::storage::Dirs::with_root(dir.path().join("data")),
+        Default::default(),
+    )
+    .unwrap();
+    let exe = services.soloist_install().await.unwrap();
+    let out = std::process::Command::new(&exe)
+        .arg("--version")
+        .output()
+        .unwrap();
+    println!("{}", String::from_utf8_lossy(&out.stdout));
+    assert!(out.status.success(), "{out:?}");
+}

@@ -17,9 +17,11 @@ use wry::{BackgroundThrottlingPolicy, WebContext, WebViewBuilder};
 
 /// Trimmed WebView2 arguments, measured in the WebView2 spike (184 MB private while playing,
 /// 7 processes, vs 384 MB / 11 by default). wry's own `--disable-features` defaults come first
-/// because Chromium only reads one `--disable-features`.
+/// because Chromium only reads one `--disable-features`. `HardwareMediaKeyHandling` is off so the
+/// web view doesn't register its own Windows media session ("Mosaic Spotify player") beside
+/// Mosaic's, which carries the real track.
 #[cfg(windows)]
-const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IsolateOrigins,site-per-process,AudioServiceOutOfProcess \
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling,IsolateOrigins,site-per-process,AudioServiceOutOfProcess \
      --autoplay-policy=no-user-gesture-required --renderer-process-limit=1 --in-process-gpu \
      --disable-gpu --disable-gpu-compositing --disable-site-isolation-trials \
      --enable-low-end-device-mode --js-flags=--lite-mode --disable-extensions \

@@ -1,3 +1,10 @@
+## Unreleased
+
+- spotify on windows and macos tries librespot first once you sign in to it on the spotify account page (eq, leveling and the visualizer work with it) and falls back to the web view when spotify refuses it
+- spotify settings: pick soloist instead of the web view as the fallback; mosaic downloads and updates it by itself, you only add your api key
+- fixed spotify's web player starting at full volume no matter where the volume slider was
+- fixed windows' media controls showing "Mosaic Spotify player" instead of the song that's playing
+
 ## 0.7.2
 
 - clicking the title or artist of the song playing in the player bar opens its page

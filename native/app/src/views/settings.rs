@@ -55,7 +55,12 @@ pub enum Msg {
     SoloistPath(String),
     SoloistKey(String),
     SoloistSave,
-    SoloistDownload,
+    /// Which player takes over when librespot can't: Soloist (true) or the web view.
+    SoloistUse(bool),
+    /// Download Spotify's current Soloist build.
+    SoloistInstall,
+    SoloistKeyPage,
+    LibrespotLogin,
     Rescan,
     ClearHistory,
     Onboarding,
@@ -200,11 +205,17 @@ impl App {
                 Task::none()
             }
             Msg::SoloistSave => self.soloist_save(),
-            Msg::SoloistDownload => {
+            Msg::SoloistUse(on) => {
+                self.ui.spotify.soloist_on = on;
+                self.soloist_save()
+            }
+            Msg::SoloistInstall => self.soloist_install(),
+            Msg::SoloistKeyPage => {
                 #[cfg(feature = "spotify")]
-                mosaic_platform::open::open_https(mosaic_services::spotify::soloist::DOWNLOAD_URL);
+                mosaic_platform::open::open_https(mosaic_services::spotify::soloist::KEY_URL);
                 Task::none()
             }
+            Msg::LibrespotLogin => self.librespot_login(),
             Msg::Rescan => {
                 self.toast("Rescanning your music…");
                 self.ui.local.scanning = true;
@@ -228,14 +239,21 @@ impl App {
     #[cfg(feature = "spotify")]
     fn playback_login(&mut self) -> Task<Message> {
         let services = self.services.clone();
-        self.toast("Opening Spotify sign-in for playback…");
+        services.spotify_librespot_retry();
+        self.toast("Starting the Spotify player…");
         Task::perform(
             async move {
-                services
+                let pb = services
                     .spotify_playback()
                     .await
-                    .map(|pb| pb.describe())
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| e.to_string())?;
+                let mut status = pb.describe();
+                if mosaic_services::spotify::playback::USES_WEB_PLAYER
+                    && !services.librespot_signed_in()
+                {
+                    status.push_str(". Sign in to librespot to try that first");
+                }
+                Ok(status)
             },
             |r| Message::Settings(Msg::PlaybackReady(r)),
         )
@@ -246,12 +264,70 @@ impl App {
         Task::none()
     }
 
-    /// Saves the Soloist settings, restarts the backend with them, and starts Soloist when a key
-    /// is set (so it is up for pairing).
+    /// Signs in to librespot in the browser, for when Mosaic's own Spotify sign-in isn't enough.
+    #[cfg(feature = "spotify")]
+    fn librespot_login(&mut self) -> Task<Message> {
+        let services = self.services.clone();
+        self.toast("Opening Spotify sign-in for librespot…");
+        Task::perform(
+            async move {
+                services
+                    .spotify_librespot_sign_in()
+                    .await
+                    .map(|pb| pb.describe())
+                    .map_err(|e| e.to_string())
+            },
+            |r| Message::Settings(Msg::PlaybackReady(r)),
+        )
+    }
+
+    #[cfg(not(feature = "spotify"))]
+    fn librespot_login(&mut self) -> Task<Message> {
+        Task::none()
+    }
+
+    /// Downloads Spotify's current Soloist build over the one Mosaic has.
+    #[cfg(feature = "spotify")]
+    fn soloist_install(&mut self) -> Task<Message> {
+        use mosaic_services::spotify::soloist::SoloistSettings;
+        // Mosaic's copy is the one being updated, so it's the one to use from here on.
+        self.ui.spotify.soloist_path.clear();
+        let settings = SoloistSettings {
+            path: String::new(),
+            ..self.services.soloist_settings()
+        };
+        if let Err(e) = self.services.soloist_save(&settings) {
+            self.toast(format!("Could not save Soloist settings: {e}"));
+            return Task::none();
+        }
+        let services = self.services.clone();
+        self.toast("Downloading Spotify Soloist…");
+        Task::perform(
+            async move {
+                // Windows can't replace a running program.
+                services.spotify_playback_reset().await;
+                services
+                    .soloist_install()
+                    .await
+                    .map(|_| "Spotify Soloist is up to date".to_string())
+                    .map_err(|e| e.to_string())
+            },
+            |r| Message::Settings(Msg::PlaybackReady(r)),
+        )
+    }
+
+    #[cfg(not(feature = "spotify"))]
+    fn soloist_install(&mut self) -> Task<Message> {
+        Task::none()
+    }
+
+    /// Saves the Soloist settings and restarts the backend with them. When Soloist is in use it's
+    /// downloaded if it's missing, and started if there is a key (so it is up for pairing).
     #[cfg(feature = "spotify")]
     fn soloist_save(&mut self) -> Task<Message> {
         use mosaic_services::spotify::soloist::SoloistSettings;
         let settings = SoloistSettings {
+            enabled: self.ui.spotify.soloist_on,
             path: self.ui.spotify.soloist_path.clone(),
             api_key: self.ui.spotify.soloist_key.clone(),
         };
@@ -259,18 +335,40 @@ impl App {
             self.toast(format!("Could not save Soloist settings: {e}"));
             return Task::none();
         }
-        if settings.configured() {
+        // Linux has no web view to choose instead: there a key alone turns Soloist on.
+        let web_platform = mosaic_services::spotify::playback::USES_WEB_PLAYER;
+        let on = if web_platform {
+            settings.enabled
+        } else {
+            settings.configured()
+        };
+        if on && !self.services.soloist_installed(&settings) {
+            self.toast("Downloading Spotify Soloist…");
+        } else if on && settings.configured() {
             self.toast("Starting Spotify Soloist…");
         }
         let services = self.services.clone();
         Task::perform(
             async move {
                 services.spotify_playback_reset().await;
+                if !on {
+                    return Ok(if web_platform {
+                        "The web view plays Spotify when librespot can't".to_string()
+                    } else {
+                        "Soloist turned off; Spotify plays through librespot".to_string()
+                    });
+                }
+                if settings.path.trim().is_empty() && !services.soloist_installed(&settings) {
+                    services
+                        .soloist_install()
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
                 if !settings.configured() {
-                    return Ok("Soloist turned off; Spotify plays through librespot".to_string());
+                    return Ok("Spotify Soloist is installed. Add your API key to use it".into());
                 }
                 services
-                    .spotify_playback()
+                    .spotify_start_soloist()
                     .await
                     .map(|pb| pb.describe())
                     .map_err(|e| e.to_string())
@@ -746,29 +844,39 @@ impl App {
                 .padding(iced::Padding { bottom: 14.0, ..iced::Padding::ZERO }),
             );
         } else if cfg!(feature = "spotify") {
-            // Windows and macOS play through the system web view; Soloist is Linux-only.
+            // Windows and macOS have a web view to fall back on; Linux only has Soloist.
             let web_player = cfg!(any(windows, target_os = "macos"));
             let soloist = !web_player && !st.soloist_key.trim().is_empty();
             if status.premium || soloist {
-                col = col.push(
-                    container(tonal_button(
-                        if soloist {
-                            "Start Spotify Soloist"
-                        } else {
-                            "Test playback"
-                        },
-                        Icon::PlayArrow,
+                let mut actions = row![tonal_button(
+                    if soloist {
+                        "Start Spotify Soloist"
+                    } else {
+                        "Test playback"
+                    },
+                    Icon::PlayArrow,
+                    p,
+                    Message::Settings(Msg::PlaybackLogin),
+                )]
+                .spacing(8);
+                if web_player {
+                    actions = actions.push(tonal_button(
+                        "Sign in to librespot",
+                        Icon::Person,
                         p,
-                        Message::Settings(Msg::PlaybackLogin),
-                    ))
-                    .padding(iced::Padding {
-                        bottom: 14.0,
-                        ..iced::Padding::ZERO
-                    }),
-                );
+                        Message::Settings(Msg::LibrespotLogin),
+                    ));
+                }
+                col = col.push(container(actions).padding(iced::Padding {
+                    bottom: 14.0,
+                    ..iced::Padding::ZERO
+                }));
             }
             if web_player {
-                col = col.push(web_player_note(p));
+                col = col.push(fallback_choice(p, st.soloist_on));
+                if st.soloist_on {
+                    col = col.push(self.soloist_settings(p));
+                }
             } else {
                 col = col.push(self.soloist_settings(p));
             }
@@ -902,14 +1010,14 @@ impl App {
         column![
             column![
                 text("Spotify Soloist").size(16),
-                text("Spotify no longer gives newer accounts playback keys through librespot. Soloist is Spotify's official headless player and works for those accounts. Download it from Spotify (Mosaic can't bundle it, and builds expire after 90 days), make an API key at developer.spotify.com/dashboard/soloist, then save. To pair, pick \u{201c}Mosaic\u{201d} from the devices menu in the Spotify app once. Soloist plays straight to your speakers, so EQ, leveling, crossfade and the visualizer don't apply to Spotify tracks.")
+                text("Spotify no longer gives newer accounts playback keys through librespot. Soloist is Spotify's official headless player and works for those accounts. Mosaic downloads it from Spotify, and again when a build expires (after 90 days). It needs an API key of your own: make one with the button below, paste it here and save. To pair, pick \u{201c}Mosaic\u{201d} from the devices menu in the Spotify app once. Soloist plays straight to your speakers, so EQ, leveling, crossfade and the visualizer don't apply to Spotify tracks.")
                     .size(13)
                     .color(p.on_surface_variant),
             ]
             .spacing(2),
             field("Soloist API key", &st.soloist_key, true, Msg::SoloistKey),
             field(
-                "Path to soloist (blank: search PATH and ~/.local/bin)",
+                "Path to soloist (blank: let Mosaic download it)",
                 &st.soloist_path,
                 false,
                 Msg::SoloistPath,
@@ -917,10 +1025,16 @@ impl App {
             row![
                 primary_button("Save", Icon::Check, p, Message::Settings(Msg::SoloistSave)),
                 tonal_button(
-                    "Get Soloist",
+                    "Get an API key",
                     Icon::OpenInNew,
                     p,
-                    Message::Settings(Msg::SoloistDownload)
+                    Message::Settings(Msg::SoloistKeyPage)
+                ),
+                tonal_button(
+                    "Update Soloist",
+                    Icon::CloudDownload,
+                    p,
+                    Message::Settings(Msg::SoloistInstall)
                 ),
             ]
             .spacing(8),
@@ -935,19 +1049,36 @@ impl App {
 }
 
 /// What Settings says about Spotify playback on Windows and macOS.
-fn web_player_note<'a>(p: Palette) -> Element<'a, Message> {
+/// What plays Spotify when librespot can't: the system web view or Soloist.
+fn fallback_choice<'a>(p: Palette, soloist: bool) -> Element<'a, Message> {
     let engine = if cfg!(target_os = "macos") {
         "the system's web view (WKWebView; experimental, not yet tested on macOS)"
     } else {
         "the Microsoft Edge WebView2 runtime that comes with Windows"
     };
+    let option = move |label: &'static str, on: bool, use_soloist: bool| {
+        button(container(text(label).size(13)).center_y(Length::Fill))
+            .height(32)
+            .padding([0, 14])
+            .style(styles::chip(p, on))
+            .on_press_maybe((!on).then_some(Message::Settings(Msg::SoloistUse(use_soloist))))
+    };
     column![
         text("Spotify player").size(16),
         text(format!(
-            "Spotify tracks play through Spotify's own web player, running hidden in {engine}. It needs Premium. The player starts with the first Spotify track and stops after 10 minutes without one. It plays straight to your speakers, so EQ, leveling, crossfade and the visualizer don't apply to Spotify tracks. If Mosaic asks you to reconnect, disconnect and connect Spotify again above to grant the playback permission."
+            "Mosaic tries librespot first once you've signed in to it with the button above (Spotify asks for that separately). It plays through Mosaic itself, so EQ, leveling and the visualizer work. Spotify refuses it for many newer accounts; then the player picked here takes over. The web view is Spotify's own web player, running hidden in {engine}. Soloist is Spotify's headless player, which Mosaic downloads for you. Both need Premium and play straight to your speakers. If Mosaic asks you to reconnect, disconnect and connect Spotify again above."
         ))
         .size(13)
         .color(p.on_surface_variant),
+        row![
+            option("Web view", !soloist, false),
+            option("Soloist", soloist, true)
+        ]
+        .spacing(6)
+        .padding(iced::Padding {
+            top: 8.0,
+            ..iced::Padding::ZERO
+        }),
     ]
     .spacing(2)
     .padding(iced::Padding {

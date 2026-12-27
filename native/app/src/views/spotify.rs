@@ -105,6 +105,8 @@ pub struct State {
     pub client_id: String,
     /// Spotify Soloist settings being edited (path to the binary and the user's API key).
     pub soloist_path: String,
+    /// Soloist is picked as what plays when librespot can't (Windows and macOS).
+    pub soloist_on: bool,
     pub soloist_key: String,
     /// The user's own and collaborative playlists, for "Add to playlist".
     pub editable: Vec<PlaylistCard>,
@@ -126,6 +128,7 @@ impl Default for State {
             error: String::new(),
             client_id: String::new(),
             soloist_path: String::new(),
+            soloist_on: false,
             soloist_key: String::new(),
             editable: Vec::new(),
             queue: (None, Vec::new()),
@@ -188,6 +191,8 @@ impl App {
         {
             let soloist = self.services.soloist_settings();
             self.ui.spotify.soloist_path = soloist.path;
+            self.ui.spotify.soloist_on = soloist.enabled;
+            self.services.set_spotify_volume(self.settings().volume);
             self.ui.spotify.soloist_key = soloist.api_key;
         }
         let services = self.services.clone();
@@ -502,10 +507,22 @@ impl App {
                 self.services.spotify_disconnect();
                 self.ui.spotify.saved.clear();
                 self.ui.spotify.editable.clear();
-                self.on_spotify(Msg::Status(Status {
+                let status = self.on_spotify(Msg::Status(Status {
                     client_id: self.ui.spotify.client_id.clone(),
                     ..Status::default()
-                }))
+                }));
+                #[cfg(feature = "spotify")]
+                {
+                    // The player is signed in to the old account.
+                    let services = self.services.clone();
+                    services.spotify_librespot_retry();
+                    let reset =
+                        Task::future(async move { services.spotify_playback_reset().await })
+                            .discard();
+                    Task::batch([status, reset])
+                }
+                #[cfg(not(feature = "spotify"))]
+                status
             }
             Msg::PlayAll => {
                 let list = self.spotify_page_tracks();

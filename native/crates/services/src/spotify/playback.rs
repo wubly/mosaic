@@ -1,15 +1,18 @@
 //! Spotify playback (feature `spotify`). Which backend plays depends on the platform:
-//! - Windows and macOS: Spotify's Web Playback SDK in the system web view (`web`).
+//! - Windows and macOS: librespot first; when it can't sign in or play, Spotify's Web Playback SDK
+//!   in the system web view (`web`), or Spotify Soloist when that's picked in Settings.
 //! - Linux: librespot decodes in-process and a custom sink hands the audio to whoever called
 //!   `load` (the engine's push source). Accounts Spotify refuses librespot keys for can use
 //!   Spotify Soloist instead (see `soloist`), picked when a Soloist key is saved.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use super::soloist::{Soloist, NOT_PAIRED};
+use super::soloist::{Soloist, SoloistSettings, NOT_PAIRED};
 use super::web::WebPlayer;
 use crate::Services;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use librespot_core::authentication::Credentials;
 use librespot_core::cache::Cache;
 use librespot_core::config::SessionConfig;
@@ -26,9 +29,103 @@ use librespot_playback::player::{Player, PlayerEvent};
 
 static BACKEND: tokio::sync::Mutex<Option<SpotifyPlayback>> = tokio::sync::Mutex::const_new(None);
 
+/// Counts track loads, so one still waiting for its player notices it was replaced or stopped.
+static LOADS: AtomicU64 = AtomicU64::new(0);
+
+/// A track load's place in line; see `begin_load`.
+#[derive(Clone, Copy, Debug)]
+pub struct Ticket(u64);
+
+impl Ticket {
+    pub fn current(self) -> bool {
+        LOADS.load(Ordering::SeqCst) == self.0
+    }
+}
+
+/// Starts a track load, replacing any still in progress.
+pub fn begin_load() -> Ticket {
+    Ticket(LOADS.fetch_add(1, Ordering::SeqCst) + 1)
+}
+
+/// Makes loads still in progress give up (Mosaic moved on from Spotify).
+pub fn cancel_loads() {
+    LOADS.fetch_add(1, Ordering::SeqCst);
+}
+
+/// How long librespot is left alone after it failed for a reason that may pass (network, a track
+/// it can't get). A refused key is about the account and lasts until Mosaic restarts.
+const LIBRESPOT_REST: Duration = Duration::from_secs(10 * 60);
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Why librespot isn't tried at the moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Rest {
+    Until(Instant),
+    Session,
+}
+
+impl Rest {
+    fn after(error: &str, now: Instant) -> Rest {
+        if error == KEY_REFUSED || error == NEEDS_PREMIUM || error == NO_LOGIN {
+            Rest::Session
+        } else {
+            Rest::Until(now + LIBRESPOT_REST)
+        }
+    }
+
+    fn over(self, now: Instant) -> bool {
+        matches!(self, Rest::Until(t) if now >= t)
+    }
+}
+
+static RESTING: Mutex<Option<Rest>> = Mutex::new(None);
+
+fn librespot_resting() -> bool {
+    RESTING
+        .lock()
+        .ok()
+        .and_then(|r| *r)
+        .is_some_and(|r| !r.over(Instant::now()))
+}
+
+fn rest_librespot(rest: Option<Rest>) {
+    if let Ok(mut slot) = RESTING.lock() {
+        *slot = rest;
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Librespot,
+    Soloist,
+    Web,
+}
+
+/// What plays when librespot can't, on platforms with a system web view.
+fn fallback(soloist: &SoloistSettings) -> Kind {
+    if soloist.enabled && soloist.configured() {
+        Kind::Soloist
+    } else {
+        Kind::Web
+    }
+}
+
+/// The backend to use now.
+fn choose(web_platform: bool, soloist: &SoloistSettings, librespot_resting: bool) -> Kind {
+    match (web_platform, librespot_resting) {
+        (true, false) => Kind::Librespot,
+        (true, true) => fallback(soloist),
+        (false, _) if soloist.configured() => Kind::Soloist,
+        (false, _) => Kind::Librespot,
+    }
+}
+
 fn shut_down(backend: &SpotifyPlayback) {
     match backend {
-        SpotifyPlayback::Librespot(l) => l.stop(),
+        SpotifyPlayback::Librespot(l) => {
+            l.stop();
+            l.session.shutdown();
+        }
         SpotifyPlayback::Soloist(s) => {
             s.stop();
             s.shutdown();
@@ -58,6 +155,8 @@ pub const NEEDS_PREMIUM: &str = "Spotify playback needs Premium";
 /// Spotify only hands librespot decryption keys to accounts that have recently used a legacy
 /// (eSDK v1) device; newer accounts are refused for every track (librespot issue #1649).
 pub const KEY_REFUSED: &str = "Spotify refused this account a playback key (newer accounts can't play through librespot). Set up Spotify Soloist in the Spotify tab to play Spotify tracks";
+
+const NO_LOGIN: &str = "librespot isn't signed in to Spotify";
 
 /// Where decoded audio goes: interleaved stereo f32 at 44.1 kHz.
 #[derive(Clone)]
@@ -96,7 +195,10 @@ impl Sink for EngineSink {
 #[derive(Clone)]
 pub struct Librespot {
     player: Arc<Player>,
+    session: Session,
     target: Shared,
+    /// The track loaded last.
+    uri: Arc<Mutex<Option<String>>>,
 }
 
 /// Whichever backend is playing Spotify tracks.
@@ -152,6 +254,28 @@ impl SpotifyPlayback {
         }
     }
 
+    /// Whether another backend can take over a track this one fails to start (see
+    /// `Services::spotify_librespot_failed`).
+    pub fn has_fallback(&self) -> bool {
+        USES_WEB_PLAYER && matches!(self, Self::Librespot(_))
+    }
+
+    fn kind(&self) -> Kind {
+        match self {
+            Self::Librespot(_) => Kind::Librespot,
+            Self::Soloist(_) => Kind::Soloist,
+            Self::Web(_) => Kind::Web,
+        }
+    }
+
+    fn alive(&self) -> bool {
+        match self {
+            Self::Librespot(l) => l.alive(),
+            Self::Soloist(s) => s.alive(),
+            Self::Web(w) => w.alive(),
+        }
+    }
+
     pub fn stop(&self) {
         match self {
             Self::Librespot(l) => l.stop(),
@@ -170,11 +294,11 @@ impl SpotifyPlayback {
         }
     }
 
-    /// Soloist's own up-next tracks and the track Soloist is on (whose up-next it is); empty for
-    /// librespot.
+    /// Spotify's own up-next tracks and the track they follow. librespot only ever plays the one
+    /// track, so nothing follows it and Mosaic's autoplay takes over.
     pub fn queue(&self) -> (Option<String>, Vec<mosaic_core::model::Track>) {
         match self {
-            Self::Librespot(_) => (None, Vec::new()),
+            Self::Librespot(l) => (l.uri.lock().ok().and_then(|u| u.clone()), Vec::new()),
             Self::Soloist(s) => s.queue(),
             Self::Web(w) => w.queue(),
         }
@@ -198,7 +322,7 @@ impl SpotifyPlayback {
     /// A one-line status for Settings once the backend is up.
     pub fn describe(&self) -> String {
         match self {
-            Self::Librespot(_) => "Spotify playback is ready".into(),
+            Self::Librespot(_) => "Spotify plays through librespot".into(),
             Self::Soloist(s) if s.paired() => "Spotify Soloist is running and paired".into(),
             Self::Soloist(_) => NOT_PAIRED.into(),
             Self::Web(w) => w.describe(),
@@ -211,11 +335,19 @@ pub fn parse_uri(uri: &str) -> Option<SpotifyUri> {
 }
 
 impl Librespot {
+    /// False once Spotify dropped the connection; a new session is needed then.
+    fn alive(&self) -> bool {
+        !self.session.is_invalid() && !self.player.is_invalid()
+    }
+
     /// Starts `uri` at `position_ms`; audio goes to `target`.
     pub fn load(&self, uri: &str, position_ms: u32, target: Target) -> Result<()> {
         let id = parse_uri(uri).ok_or_else(|| anyhow!("Not a Spotify track"))?;
         if let Ok(mut slot) = self.target.lock() {
             *slot = Some(target);
+        }
+        if let Ok(mut slot) = self.uri.lock() {
+            *slot = Some(uri.to_string());
         }
         self.player.load(id, true, position_ms);
         Ok(())
@@ -234,14 +366,15 @@ impl Librespot {
     }
 
     pub fn stop(&self) {
+        if let Ok(mut slot) = self.uri.lock() {
+            *slot = None;
+        }
         self.player.stop();
     }
 }
 
-async fn login(cache: &Cache) -> Result<Credentials> {
-    if let Some(saved) = cache.credentials() {
-        return Ok(saved);
-    }
+/// Signs in to librespot in the browser.
+async fn browser_login() -> Result<Credentials> {
     let client_id = SessionConfig::default().client_id;
     let token = tokio::task::spawn_blocking(move || {
         OAuthClientBuilder::new(&client_id, REDIRECT, SCOPES.to_vec())
@@ -255,32 +388,84 @@ async fn login(cache: &Cache) -> Result<Credentials> {
 }
 
 impl Services {
-    /// The playback backend, created on first use. Windows and macOS: the system web player.
-    /// Linux: Soloist when a Soloist key is saved, otherwise librespot. A backend that died (or
-    /// a web player stopped while idle) is restarted.
+    /// The playback backend, created on first use. Windows and macOS: librespot, or the
+    /// fallback (web player or Soloist) while librespot can't play. Linux: Soloist when a
+    /// Soloist key is saved, otherwise librespot. A backend that died (or a web player stopped
+    /// while idle) is restarted.
     pub async fn spotify_playback(&self) -> Result<SpotifyPlayback> {
         let mut slot = BACKEND.lock().await;
         let soloist = self.soloist_settings();
-        let use_soloist = !USES_WEB_PLAYER && soloist.configured();
+        let mut kind = choose(USES_WEB_PLAYER, &soloist, librespot_resting());
         if let Some(current) = slot.as_ref() {
-            let keep = match current {
-                SpotifyPlayback::Web(w) => USES_WEB_PLAYER && w.alive(),
-                SpotifyPlayback::Soloist(s) => use_soloist && s.alive(),
-                SpotifyPlayback::Librespot(_) => !USES_WEB_PLAYER && !use_soloist,
-            };
-            if keep {
+            if current.kind() == kind && current.alive() {
                 return Ok(current.clone());
             }
             shut_down(current);
             *slot = None;
         }
-        let backend = if USES_WEB_PLAYER {
-            SpotifyPlayback::Web(self.start_web_player().await?)
-        } else if use_soloist {
-            SpotifyPlayback::Soloist(self.start_soloist(&soloist).await?)
-        } else {
-            SpotifyPlayback::Librespot(self.create_playback().await?)
-        };
+        if USES_WEB_PLAYER && kind == Kind::Librespot {
+            match self.create_playback(false).await {
+                Ok(l) => {
+                    let backend = SpotifyPlayback::Librespot(l);
+                    *slot = Some(backend.clone());
+                    return Ok(backend);
+                }
+                Err(e) => {
+                    self.spotify_librespot_failed(&e.to_string());
+                    kind = fallback(&soloist);
+                }
+            }
+        }
+        let backend = self.start_backend(kind, &soloist).await?;
+        *slot = Some(backend.clone());
+        Ok(backend)
+    }
+
+    async fn start_backend(
+        &self,
+        kind: Kind,
+        soloist: &SoloistSettings,
+    ) -> Result<SpotifyPlayback> {
+        Ok(match kind {
+            Kind::Web => SpotifyPlayback::Web(self.start_web_player().await?),
+            Kind::Soloist => SpotifyPlayback::Soloist(self.start_soloist(soloist).await?),
+            Kind::Librespot => SpotifyPlayback::Librespot(self.create_playback(true).await?),
+        })
+    }
+
+    /// librespot couldn't start or play a track: the next `spotify_playback` is the fallback.
+    pub fn spotify_librespot_failed(&self, error: &str) {
+        let rest = Rest::after(error, Instant::now());
+        tracing::info!("spotify: librespot can't play ({error}), using the fallback: {rest:?}");
+        rest_librespot(Some(rest));
+    }
+
+    /// Lets librespot be tried again (its sign-in or the account changed).
+    pub fn spotify_librespot_retry(&self) {
+        rest_librespot(None);
+    }
+
+    /// Signs in to librespot in the browser and makes it the backend.
+    pub async fn spotify_librespot_sign_in(&self) -> Result<SpotifyPlayback> {
+        let credentials = browser_login().await?;
+        let mut slot = BACKEND.lock().await;
+        let backend = SpotifyPlayback::Librespot(self.librespot_with(credentials).await?);
+        if let Some(old) = slot.replace(backend.clone()) {
+            shut_down(&old);
+        }
+        self.spotify_librespot_retry();
+        Ok(backend)
+    }
+
+    /// Starts Soloist right away, whichever backend is up, so it can be paired.
+    pub async fn spotify_start_soloist(&self) -> Result<SpotifyPlayback> {
+        let mut slot = BACKEND.lock().await;
+        if let Some(old) = slot.take() {
+            shut_down(&old);
+        }
+        let backend = self
+            .start_backend(Kind::Soloist, &self.soloist_settings())
+            .await?;
         *slot = Some(backend.clone());
         Ok(backend)
     }
@@ -305,28 +490,69 @@ impl Services {
         }
     }
 
-    async fn create_playback(&self) -> Result<Librespot> {
-        let cache = Cache::new(
+    /// Starts librespot with its saved sign-in. Without one, `interactive` opens the browser;
+    /// otherwise it fails at once, so playing a track never pops up a login page when there's a
+    /// fallback. (Mosaic's own Spotify sign-in can't stand in: librespot can connect with it, but
+    /// Spotify then refuses it the track data, whichever client id it uses.)
+    async fn create_playback(&self, interactive: bool) -> Result<Librespot> {
+        match self.librespot_cache()?.credentials() {
+            Some(saved) if interactive => self.librespot_with(saved).await,
+            Some(saved) => self.librespot_timed(saved).await,
+            None if interactive => self.librespot_with(browser_login().await?).await,
+            None => Err(anyhow!(NO_LOGIN)),
+        }
+    }
+
+    /// Whether librespot has a sign-in to use.
+    pub fn librespot_signed_in(&self) -> bool {
+        self.librespot_cache()
+            .is_ok_and(|c| c.credentials().is_some())
+    }
+
+    async fn librespot_timed(&self, credentials: Credentials) -> Result<Librespot> {
+        tokio::time::timeout(LOGIN_TIMEOUT, self.librespot_with(credentials))
+            .await
+            .map_err(|_| anyhow!("Spotify didn't answer librespot in time"))?
+    }
+
+    fn librespot_cache(&self) -> Result<Cache> {
+        Cache::new(
             Some(self.inner.dirs.file("librespot")),
             None,
             Some(self.inner.dirs.images().with_file_name("librespot-audio")),
             Some(AUDIO_CACHE_BYTES),
         )
-        .map_err(|e| anyhow!("Could not open the Spotify cache: {e}"))?;
-        let credentials = login(&cache).await?;
+        .map_err(|e| anyhow!("Could not open the Spotify cache: {e}"))
+    }
+
+    async fn librespot_with(&self, credentials: Credentials) -> Result<Librespot> {
+        let cache = self.librespot_cache()?;
         let session = Session::new(SessionConfig::default(), Some(cache));
         session.connect(credentials, true).await.map_err(|e| {
             let msg = e.to_string();
             if msg.to_lowercase().contains("premium") {
                 anyhow!(NEEDS_PREMIUM)
+            } else if msg.to_lowercase().contains("credentials") {
+                anyhow!(NO_LOGIN)
             } else {
                 anyhow!("Could not connect to Spotify: {msg}")
             }
         })?;
+        // Connecting isn't enough: Spotify may still refuse this sign-in its track data, which
+        // would look like every track being unavailable. Forget such a sign-in.
+        if let Err(e) = session.login5().auth_token().await {
+            session.shutdown();
+            if e.to_string().contains("INVALID_CREDENTIALS") {
+                self.librespot_forget();
+                bail!(NO_LOGIN);
+            }
+            bail!("Could not sign in to librespot: {e}");
+        }
 
         let target: Shared = Arc::default();
         let sink_target = Arc::clone(&target);
         let probe_session = session.clone();
+        let own_session = session.clone();
         let player = Player::new(
             PlayerConfig {
                 bitrate: Bitrate::Bitrate320,
@@ -364,7 +590,12 @@ impl Services {
                 }
             }
         });
-        Ok(Librespot { player, target })
+        Ok(Librespot {
+            player,
+            session: own_session,
+            target,
+            uri: Arc::default(),
+        })
     }
 }
 

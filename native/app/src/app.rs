@@ -651,7 +651,10 @@ impl App {
             let is_spotify = self.playing_spotify();
             let playing = self.player.playing;
             let volume = self.settings().volume;
+            // Also for a player that isn't running yet: it starts at this volume.
+            self.services.set_spotify_volume(volume);
             let action = if was_spotify && !is_spotify {
+                mosaic_services::spotify::playback::cancel_loads();
                 Some(0)
             } else if is_spotify && same_track && playing != was_playing && !self.player.loading {
                 Some(if playing { 1 } else { 2 })

@@ -186,9 +186,7 @@ impl WebPlayer {
         } else {
             None
         };
-        if let Some(v) = self.with(|t| t.volume).flatten() {
-            self.send(json!({ "type": "volume", "value": v }));
-        }
+        self.send_volume();
         self.send(json!({ "type": "activate" }));
 
         let me = self.clone();
@@ -209,9 +207,13 @@ impl WebPlayer {
                     result = me.start_track(&device, &uri, None, position_ms).await;
                 }
             }
-            if let Err(e) = result {
-                tracing::warn!("spotify web: start failed: {e}");
-                me.fail_if_current(gen, e.to_string());
+            match result {
+                // Becoming the active device can bring back a volume Spotify remembered.
+                Ok(()) => me.send_volume(),
+                Err(e) => {
+                    tracing::warn!("spotify web: start failed: {e}");
+                    me.fail_if_current(gen, e.to_string());
+                }
             }
         });
         self.spawn_feeder(gen);
@@ -455,6 +457,13 @@ impl WebPlayer {
         self.send(json!({ "type": "pause" }));
     }
 
+    /// Tells the page Mosaic's volume as it is now.
+    fn send_volume(&self) {
+        let v = self.shared.services.spotify_volume();
+        self.with(|t| t.volume = Some(v));
+        self.send(json!({ "type": "volume", "value": v }));
+    }
+
     /// The web view plays to the system itself, so the deck's volume never reaches it: `v` is 0..1.
     pub fn set_volume(&self, v: f64) {
         let v = v.clamp(0.0, 1.0);
@@ -502,6 +511,7 @@ impl WebPlayer {
                 if let Ok(mut d) = self.shared.device.lock() {
                     *d = Some(id.clone());
                 }
+                self.send_volume();
                 self.shared.ready.send_replace(Some(Ok(id)));
             }
             "not_ready" => {
@@ -663,7 +673,7 @@ impl Services {
             .map_err(|e| anyhow!("{NOT_STARTED}: {e}"))?;
         // The page URL carries the secret, so it goes over stdin, never the command line.
         let config = json!({
-            "url": bridge.page_url(&secret),
+            "url": bridge.page_url(&secret, self.spotify_volume()),
             "data_dir": data_dir.to_string_lossy(),
         });
         let mut stdin = child.stdin.take().ok_or_else(|| anyhow!(NOT_STARTED))?;

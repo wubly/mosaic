@@ -63,15 +63,62 @@ pub async fn resolve_stream(
 
 #[cfg(feature = "spotify")]
 async fn spotify(services: &Services, track: &Track, seek_to: f64) -> Result<Stream, String> {
-    use std::sync::Arc;
+    use mosaic_services::spotify::playback::begin_load;
+
+    /// How long librespot gets to produce the first audio before the fallback takes over.
+    const FIRST_AUDIO: std::time::Duration = std::time::Duration::from_secs(12);
+    let superseded = || Err("Another track was started".to_string());
+
+    let ticket = begin_load();
+    loop {
+        let playback = services
+            .spotify_playback()
+            .await
+            .map_err(|e| e.to_string())?;
+        // Starting a player takes a moment: don't play over whatever was picked meanwhile.
+        if !ticket.current() {
+            return superseded();
+        }
+        if !playback.has_fallback() {
+            return spotify_load(&playback, track, seek_to, None);
+        }
+        let (tx, started) = tokio::sync::oneshot::channel();
+        let failed = match spotify_load(&playback, track, seek_to, Some(tx)) {
+            Ok(stream) => match tokio::time::timeout(FIRST_AUDIO, started).await {
+                Ok(Ok(Ok(()))) => return Ok(stream),
+                Ok(Ok(Err(message))) => message,
+                Ok(Err(_)) => "librespot dropped the track".into(),
+                Err(_) => "librespot didn't start the track in time".into(),
+            },
+            Err(message) => message,
+        };
+        // A newer load took librespot over; this one says nothing about whether it works.
+        if !ticket.current() {
+            return superseded();
+        }
+        playback.stop();
+        services.spotify_librespot_failed(&failed);
+    }
+}
+
+/// Told once whether a track started (its first audio arrived) or failed before that.
+#[cfg(feature = "spotify")]
+type Started = tokio::sync::oneshot::Sender<Result<(), String>>;
+
+/// Loads `track` into `playback`. With `started`, a failure before the first audio goes there
+/// instead of to the deck.
+#[cfg(feature = "spotify")]
+fn spotify_load(
+    playback: &mosaic_services::spotify::playback::SpotifyPlayback,
+    track: &Track,
+    seek_to: f64,
+    started: Option<Started>,
+) -> Result<Stream, String> {
+    use std::sync::{Arc, Mutex};
 
     use mosaic_services::spotify::playback::Target;
 
     let uri = track.uri.clone().ok_or("Could not play this track")?;
-    let playback = services
-        .spotify_playback()
-        .await
-        .map_err(|e| e.to_string())?;
     let seeker = playback.clone();
     let duration = (track.duration > 0).then(|| track.duration as f64 / 1000.0);
     let (producer, handle) = mosaic_audio::push_pair(seek_to, duration, move |secs| {
@@ -79,10 +126,28 @@ async fn spotify(services: &Services, track: &Track, seek_to: f64) -> Result<Str
     });
     let (writer, finisher, failer) = (producer.clone(), producer.clone(), producer);
     let from = uri.clone();
+    let started = Arc::new(Mutex::new(started));
+    let take = move || started.lock().ok().and_then(|mut s| s.take());
+    let (on_write, on_finish, on_fail) = (take.clone(), take.clone(), take);
     let target = Target {
-        write: Arc::new(move |samples| writer.write(samples)),
-        finish: Arc::new(move || finisher.finish()),
-        fail: Arc::new(move |message| failer.fail(message)),
+        write: Arc::new(move |samples| {
+            if let Some(tx) = on_write() {
+                let _ = tx.send(Ok(()));
+            }
+            writer.write(samples)
+        }),
+        finish: Arc::new(move || {
+            if let Some(tx) = on_finish() {
+                let _ = tx.send(Ok(()));
+            }
+            finisher.finish();
+        }),
+        fail: Arc::new(move |message| match on_fail() {
+            Some(tx) => {
+                let _ = tx.send(Err(message));
+            }
+            None => failer.fail(message),
+        }),
         moved: Arc::new(move |to| {
             let _ = crate::external::sender().send(crate::external::External::SpotifyMoved {
                 from: from.clone(),

@@ -501,6 +501,7 @@ async fn queue_play(
         });
     }
 
+    services.set_spotify_volume(debug_volume());
     let mut controller = PlayerController::new(Settings {
         crossfade,
         volume: debug_volume(),

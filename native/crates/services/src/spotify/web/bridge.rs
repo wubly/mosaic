@@ -31,8 +31,12 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    pub fn page_url(&self, secret: &str) -> String {
-        format!("http://127.0.0.1:{}/player#s={secret}", self.port)
+    /// `volume` (0..1) is what the player starts at, before the first `volume` message.
+    pub fn page_url(&self, secret: &str, volume: f64) -> String {
+        format!(
+            "http://127.0.0.1:{}/player#s={secret}&v={volume:.3}",
+            self.port
+        )
     }
 }
 

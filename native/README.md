@@ -1,6 +1,6 @@
 # Mosaic (native)
 
-Native Rust rewrite of Mosaic: iced UI, our own audio engine (symphonia, rubato, cpal). Spotify plays through Spotify's Web Playback SDK in the system web view on Windows and macOS (`services::spotify::web`), and through librespot or Spotify Soloist on Linux.
+Native Rust rewrite of Mosaic: iced UI, our own audio engine (symphonia, rubato, cpal). Spotify plays through librespot; when Spotify refuses it, Windows and macOS fall back to Spotify's Web Playback SDK in the system web view (`services::spotify::web`) or to Spotify Soloist, and Linux uses Soloist.
 The build spec is `../docs/native-rewrite.md`; deliberate deviations are in `DECISIONS.md`.
 
 ## Layout

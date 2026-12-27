@@ -7,8 +7,9 @@
 //! deck's clock, seeking and end-of-track handling work unchanged. EQ, leveling and the
 //! visualizer don't see Soloist's audio.
 //!
-//! Soloist may not be redistributed, and each user needs their own API key, so both the binary
-//! and the key come from the user (see `SoloistSettings`).
+//! Soloist may not be redistributed, so Mosaic doesn't ship it: it downloads Spotify's own build
+//! from Spotify when it's needed (`soloist_install`), and again when that build expires. Each
+//! user needs their own API key (see `SoloistSettings`).
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -31,15 +32,28 @@ use mosaic_core::storage::{read_json, write_json_atomic};
 
 const SETTINGS_FILE: &str = "soloist.json";
 pub const DEVICE_NAME: &str = "Mosaic";
-pub const DOWNLOAD_URL: &str =
-    "https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates";
+/// Where the user makes their API key.
+pub const KEY_URL: &str = "https://developer.spotify.com/dashboard/soloist";
+const BUILDS: &str = "https://soloist-builds.spotifycdn.com";
+/// Builds are 10 to 15 MB; anything near this isn't one.
+const MAX_DOWNLOAD: u64 = 200 * 1024 * 1024;
+const EXE: &str = if cfg!(windows) {
+    "soloist.exe"
+} else {
+    "soloist"
+};
 pub const NOT_PAIRED: &str = "Spotify Soloist isn't paired yet. Open Spotify on your phone or computer (same network), open the devices menu, pick \u{201c}Mosaic\u{201d}, then press play here again";
-const EXPIRED: &str = "Your Spotify Soloist build has expired (they last 90 days). Download the latest one and restart Mosaic";
+const EXPIRED: &str =
+    "Your Spotify Soloist build has expired (they last 90 days). Update it in the Spotify settings";
 const STOPPED: &str = "Spotify Soloist stopped unexpectedly";
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often the up-next list is asked for again, on top of Soloist's own announcements.
 const QUEUE_REFRESH: Duration = Duration::from_secs(5);
+/// How long signing back in may take when Soloist says it's restoring a session (10 s measured).
+const RESTORE_TIMEOUT: Duration = Duration::from_secs(25);
+/// How long an unpaired Soloist gets to say otherwise.
+const PAIRED_WAIT: Duration = Duration::from_secs(3);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 /// Interleaved stereo f32 at the push source's 44.1 kHz: about 46 ms per chunk.
 const CHUNK_FRAMES: usize = 2048;
@@ -52,7 +66,12 @@ const LEAD_SECS: f64 = 0.6;
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SoloistSettings {
-    /// Path to the `soloist` executable; empty means search `PATH` and `~/.local/bin`.
+    /// Windows and macOS: play through Soloist instead of the web view when librespot can't.
+    /// Linux has no web view and uses Soloist whenever a key is saved.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Path to the `soloist` executable; empty means the copy Mosaic downloaded, then `PATH` and
+    /// `~/.local/bin`.
     #[serde(default)]
     pub path: String,
     #[serde(default)]
@@ -73,6 +92,7 @@ impl Services {
     pub fn soloist_save(&self, settings: &SoloistSettings) -> Result<()> {
         let path = self.inner.dirs.file(SETTINGS_FILE);
         let clean = SoloistSettings {
+            enabled: settings.enabled,
             path: settings.path.trim().to_string(),
             api_key: settings.api_key.trim().to_string(),
         };
@@ -86,6 +106,57 @@ impl Services {
     }
 }
 
+/// Spotify's current build for an OS and architecture (the names Rust uses), if it makes one.
+fn build_file(os: &str, arch: &str) -> Option<&'static str> {
+    Some(match (os, arch) {
+        // Windows on ARM runs x64 programs.
+        ("windows", "x86_64" | "aarch64") => "soloist_release_windows_x86_64.zip",
+        ("macos", "aarch64") => "soloist_release_osx_arm64.tar.gz",
+        ("linux", "x86_64") => "soloist_release_x86_64.tar.gz",
+        ("linux", "aarch64") => "soloist_release_arm64.tar.gz",
+        ("linux", "arm") => "soloist_release_arm32.tar.gz",
+        _ => return None,
+    })
+}
+
+/// Keeps a console program from flashing a window on Windows.
+fn hidden(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+/// Unpacks a Soloist archive into `dir` with the system's `tar` (part of Windows since 10, where
+/// it reads zip files too).
+async fn unpack(archive: &Path, dir: &Path) -> Result<()> {
+    let tar = match std::env::var_os("SystemRoot") {
+        Some(root) if cfg!(windows) => Path::new(&root).join("System32").join("tar.exe"),
+        _ => PathBuf::from("tar"),
+    };
+    let out = hidden(
+        Command::new(tar)
+            .arg("-xf")
+            .arg(archive)
+            .arg("-C")
+            .arg(dir)
+            .stdin(Stdio::null())
+            .kill_on_drop(true),
+    )
+    .output()
+    .await
+    .map_err(|e| anyhow!("Could not unpack Spotify Soloist: {e}"))?;
+    if !out.status.success() {
+        bail!(
+            "Could not unpack Spotify Soloist: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
 /// The configured binary, or `soloist` on `PATH`, or the documented install locations.
 pub fn find_binary(configured: &str) -> Option<PathBuf> {
     let configured = configured.trim();
@@ -94,11 +165,7 @@ pub fn find_binary(configured: &str) -> Option<PathBuf> {
         return is_executable(&p).then_some(p);
     }
     let mut candidates: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|paths| {
-            std::env::split_paths(&paths)
-                .map(|d| d.join("soloist"))
-                .collect()
-        })
+        .map(|paths| std::env::split_paths(&paths).map(|d| d.join(EXE)).collect())
         .unwrap_or_default();
     if let Some(home) = std::env::var_os("HOME") {
         candidates.push(Path::new(&home).join(".local/bin/soloist"));
@@ -522,6 +589,10 @@ pub struct Soloist {
     kill: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
 }
 
+fn volume_percent(v: f64) -> u8 {
+    (v.clamp(0.0, 1.0) * 100.0).round() as u8
+}
+
 fn command(name: &str) -> Value {
     json!({ "type": "command", "command": name })
 }
@@ -632,7 +703,7 @@ impl Soloist {
 
     /// Soloist plays to the system itself, so the deck's volume never reaches it: `v` is 0..1.
     pub fn set_volume(&self, v: f64) {
-        let v = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
+        let v = volume_percent(v);
         let changed = self
             .with(|t| t.volume.replace(v) != Some(v))
             .unwrap_or(false);
@@ -760,6 +831,55 @@ impl Soloist {
     }
 }
 
+#[cfg(windows)]
+fn system_tool(name: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let mut cmd = std::process::Command::new(Path::new(&root).join("System32").join(name));
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    cmd
+}
+
+/// The program a process id belongs to.
+#[cfg(windows)]
+fn process_name(pid: &str) -> Option<String> {
+    let out = system_tool("tasklist.exe")
+        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+        .output()
+        .ok()?;
+    // "soloist.exe","1234","Console","1","10,000 K"
+    let line = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let name = line.strip_prefix('"')?.split('"').next()?;
+    Some(name.to_string())
+}
+
+#[cfg(windows)]
+fn end_process(pid: &str) {
+    let _ = system_tool("taskkill.exe")
+        .args(["/PID", pid, "/F"])
+        .output();
+}
+
+#[cfg(not(windows))]
+fn process_name(pid: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    #[cfg(not(target_os = "linux"))]
+    let comm = {
+        let out = std::process::Command::new("ps")
+            .args(["-p", pid, "-o", "comm="])
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    Some(comm.trim().rsplit('/').next()?.to_string())
+}
+
+#[cfg(not(windows))]
+fn end_process(pid: &str) {
+    let _ = std::process::Command::new("kill").arg(pid).status();
+}
+
 /// Ends any Soloist left behind by a previous run (it refuses to share a data dir).
 fn kill_stale(data_dir: &Path) {
     let Ok(pid) = std::fs::read_to_string(data_dir.join("soloist.pid")) else {
@@ -769,10 +889,9 @@ fn kill_stale(data_dir: &Path) {
     if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) {
         return;
     }
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-    if comm.trim() == "soloist" {
+    if process_name(pid).as_deref() == Some(EXE) {
         tracing::info!("soloist: stopping a leftover daemon (pid {pid})");
-        let _ = std::process::Command::new("kill").arg(pid).status();
+        end_process(pid);
         std::thread::sleep(Duration::from_millis(500));
     }
 }
@@ -781,7 +900,7 @@ fn kill_stale(data_dir: &Path) {
 /// from there and it never shows up in its command line for other local users to see.
 async fn store_api_key(binary: &Path, data_dir: &Path, key: &str) -> Result<()> {
     use tokio::io::AsyncWriteExt;
-    let mut child = Command::new(binary)
+    let mut child = hidden(&mut Command::new(binary))
         .arg("setup-api-key")
         .arg("--data-dir")
         .arg(data_dir)
@@ -797,6 +916,9 @@ async fn store_api_key(binary: &Path, data_dir: &Path, key: &str) -> Result<()> 
     let out = tokio::time::timeout(STARTUP_TIMEOUT, child.wait_with_output())
         .await
         .map_err(|_| anyhow!("Spotify Soloist didn't save the API key in time"))??;
+    if out.status.code() == Some(10) {
+        bail!(EXPIRED);
+    }
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr);
         let why = why.trim().trim_start_matches("Error:").trim();
@@ -820,16 +942,124 @@ fn read_trimmed(path: &Path) -> Option<String> {
 }
 
 impl Services {
-    /// Spawns Soloist and connects to its WebSocket. Succeeds even when it isn't paired yet, so
-    /// the daemon stays up for the user to pick it in a Spotify app.
-    pub(crate) async fn start_soloist(&self, settings: &SoloistSettings) -> Result<Soloist> {
-        let binary = find_binary(&settings.path).ok_or_else(|| {
-            if settings.path.trim().is_empty() {
-                anyhow!("Spotify Soloist isn't installed. Download it from Spotify and put `soloist` on your PATH or set its path in Settings")
-            } else {
-                anyhow!("No executable Spotify Soloist at {}", settings.path.trim())
+    fn soloist_dir(&self) -> PathBuf {
+        self.inner.dirs.file("soloist-app")
+    }
+
+    /// The Soloist to run: the configured one, the one Mosaic downloaded, or an installed one.
+    fn soloist_binary(&self, settings: &SoloistSettings) -> Option<PathBuf> {
+        let managed = self.soloist_dir().join(EXE);
+        if settings.path.trim().is_empty() && is_executable(&managed) {
+            return Some(managed);
+        }
+        find_binary(&settings.path)
+    }
+
+    pub fn soloist_installed(&self, settings: &SoloistSettings) -> bool {
+        self.soloist_binary(settings).is_some()
+    }
+
+    /// Downloads Spotify's current Soloist build into Mosaic's data folder, replacing an earlier
+    /// one, and returns the executable. A running Soloist must be stopped first (Windows locks
+    /// running programs). Spotify publishes no checksums, so what vouches for the file is HTTPS
+    /// to Spotify's own host, without following redirects elsewhere.
+    pub async fn soloist_install(&self) -> Result<PathBuf> {
+        static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _one_at_a_time = INSTALLING.lock().await;
+        let file = build_file(std::env::consts::OS, std::env::consts::ARCH)
+            .ok_or_else(|| anyhow!("Spotify has no Soloist build for this computer"))?;
+        let staging = self.inner.dirs.file("soloist-download");
+        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let result = self.soloist_fetch(file, &staging).await;
+        let _ = tokio::fs::remove_dir_all(&staging).await;
+        result
+    }
+
+    async fn soloist_fetch(&self, file: &str, staging: &Path) -> Result<PathBuf> {
+        use tokio::io::AsyncWriteExt;
+        let unpacked = staging.join("app");
+        tokio::fs::create_dir_all(&unpacked).await?;
+        let archive = staging.join(file);
+        tracing::info!("soloist: downloading {BUILDS}/{file}");
+        let http = reqwest::Client::builder()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(30))
+            .build()?;
+        let res = http
+            .get(format!("{BUILDS}/{file}"))
+            .send()
+            .await
+            .map_err(|e| anyhow!("Could not download Spotify Soloist: {e}"))?;
+        if res.status() != reqwest::StatusCode::OK {
+            bail!(
+                "Could not download Spotify Soloist: Spotify said {}",
+                res.status().as_u16()
+            );
+        }
+        let expected = res.content_length();
+        let mut out = tokio::fs::File::create(&archive).await?;
+        let mut body = res.bytes_stream();
+        let mut got = 0u64;
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk.map_err(|e| anyhow!("Could not download Spotify Soloist: {e}"))?;
+            got += chunk.len() as u64;
+            if got > MAX_DOWNLOAD {
+                bail!("The Spotify Soloist download is far larger than expected");
             }
-        })?;
+            out.write_all(&chunk).await?;
+        }
+        out.flush().await?;
+        drop(out);
+        if expected.is_some_and(|n| n != got) {
+            bail!("The Spotify Soloist download was cut off");
+        }
+        self.soloist_place(&archive, &unpacked).await
+    }
+
+    /// Unpacks a downloaded archive and swaps it in for the installed build.
+    async fn soloist_place(&self, archive: &Path, unpacked: &Path) -> Result<PathBuf> {
+        unpack(archive, unpacked).await?;
+        if !is_executable(&unpacked.join(EXE)) {
+            bail!("The Spotify Soloist download has no {EXE} in it");
+        }
+        let dir = self.soloist_dir();
+        if dir.exists() {
+            tokio::fs::remove_dir_all(&dir).await.map_err(|e| {
+                anyhow!("Could not replace the old Spotify Soloist (is it still running?): {e}")
+            })?;
+        }
+        if let Some(parent) = dir.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::rename(unpacked, &dir).await?;
+        Ok(dir.join(EXE))
+    }
+
+    /// Spawns Soloist and connects to its WebSocket, downloading it first when it's missing or
+    /// Mosaic's copy has expired. Succeeds even when it isn't paired yet, so the daemon stays up
+    /// for the user to pick it in a Spotify app.
+    pub(crate) async fn start_soloist(&self, settings: &SoloistSettings) -> Result<Soloist> {
+        if !settings.configured() {
+            bail!("Add your Spotify Soloist API key first");
+        }
+        let binary = match self.soloist_binary(settings) {
+            Some(b) => b,
+            None if settings.path.trim().is_empty() => self.soloist_install().await?,
+            None => bail!("No executable Spotify Soloist at {}", settings.path.trim()),
+        };
+        match self.spawn_soloist(&binary, settings).await {
+            Err(e) if e.to_string() == EXPIRED && binary.starts_with(self.soloist_dir()) => {
+                tracing::info!("soloist: this build expired, getting the current one");
+                let binary = self.soloist_install().await?;
+                self.spawn_soloist(&binary, settings).await
+            }
+            other => other,
+        }
+    }
+
+    async fn spawn_soloist(&self, binary: &Path, settings: &SoloistSettings) -> Result<Soloist> {
         let data_dir = self.inner.dirs.file("soloist");
         let cache_dir = self.inner.dirs.images().with_file_name("soloist");
         std::fs::create_dir_all(&data_dir)?;
@@ -840,9 +1070,9 @@ impl Services {
         let addr_file = data_dir.join("ws.addr");
         let _ = std::fs::remove_file(&port_file);
 
-        store_api_key(&binary, &data_dir, settings.api_key.trim()).await?;
+        store_api_key(binary, &data_dir, settings.api_key.trim()).await?;
 
-        let mut child = Command::new(&binary)
+        let mut child = hidden(&mut Command::new(binary))
             .arg("--device-name")
             .arg(DEVICE_NAME)
             .arg("--data-dir")
@@ -853,6 +1083,9 @@ impl Services {
             .arg("1024")
             .arg("--ws")
             .arg("127.0.0.1:0")
+            // Until Mosaic's first `set_volume`; Soloist would start at 40.
+            .arg("--initial-volume")
+            .arg(volume_percent(self.spotify_volume()).to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -860,6 +1093,7 @@ impl Services {
             .spawn()
             .map_err(|e| anyhow!("Could not start Spotify Soloist: {e}"))?;
         let last_line: Arc<Mutex<String>> = Arc::default();
+        let restoring = Arc::new(std::sync::atomic::AtomicBool::new(false));
         for pipe in [
             child
                 .stdout
@@ -874,10 +1108,14 @@ impl Services {
         .flatten()
         {
             let last = Arc::clone(&last_line);
+            let restoring = Arc::clone(&restoring);
             tokio::spawn(async move {
                 let mut lines = BufReader::new(pipe).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     tracing::info!("soloist: {line}");
+                    if line.contains("restoring session") {
+                        restoring.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     if let Ok(mut l) = last.lock() {
                         *l = line;
                     }
@@ -920,7 +1158,10 @@ impl Services {
         let (kill_tx, kill_rx) = tokio::sync::oneshot::channel();
         let soloist = Soloist {
             shared: Arc::new(Shared {
-                tracker: Mutex::default(),
+                tracker: Mutex::new(Tracker {
+                    volume: Some(volume_percent(self.spotify_volume())),
+                    ..Tracker::default()
+                }),
                 commands,
             }),
             kill: Arc::new(Mutex::new(Some(kill_tx))),
@@ -971,9 +1212,16 @@ impl Services {
             });
         });
 
-        // The server greets with auth_state; give it a moment so `paired()` is meaningful.
-        for _ in 0..30 {
-            if soloist.paired() {
+        // The server greets with auth_state; give it a moment so `paired()` is meaningful. A
+        // paired Soloist says it isn't logged in until it has restored its session.
+        let connected = Instant::now();
+        while soloist.alive() && !soloist.paired() {
+            let wait = if restoring.load(std::sync::atomic::Ordering::Relaxed) {
+                RESTORE_TIMEOUT
+            } else {
+                PAIRED_WAIT
+            };
+            if connected.elapsed() >= wait {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
