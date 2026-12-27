@@ -6,7 +6,12 @@ fn line(t: f64, text: &str, words: Option<Vec<(f64, &str)>>) -> LyricLine {
         text: text.into(),
         words: words.map(|w| {
             w.into_iter()
-                .map(|(t, w)| LyricWord { t, w: w.into() })
+                .map(|(t, w)| LyricWord {
+                    t,
+                    w: w.into(),
+                    end: None,
+                    gap: true,
+                })
                 .collect()
         }),
     }
@@ -24,10 +29,12 @@ fn word_stamped_lines() {
         WordTiming {
             w: "a".into(),
             s: 1.0,
-            e: 1.5
+            e: 1.5,
+            gap: true,
         }
     );
     assert!((t[0][1].e - 2.3).abs() < 1e-9);
+    assert!(!t[0][1].gap, "nothing follows the last word");
     let lines = [line(1.0, "a", Some(vec![(1.0, "a")])), line(1.4, "b", None)];
     assert_eq!(build_timings(&lines)[0][0].e, 1.4);
 }
@@ -45,6 +52,17 @@ fn estimated_lines() {
     assert_eq!(t[0][1].s, t[0][0].e);
     let last = build_timings(&[line(0.0, "solo", None)]);
     assert!((last[0][0].e - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_known_end_beats_the_next_word() {
+    let mut l = line(1.0, "a b", Some(vec![(1.0, "a"), (3.0, "b")]));
+    l.words.as_mut().unwrap()[0].end = Some(1.5);
+    let t = build_timings(&[l]);
+    assert_eq!(t[0][0].e, 1.5);
+    assert_eq!(t[0][0].progress(0.5), 0.0);
+    assert_eq!(t[0][0].progress(1.25), 0.5);
+    assert_eq!(t[0][0].progress(2.0), 1.0);
 }
 
 #[test]

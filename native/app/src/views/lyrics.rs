@@ -1,5 +1,5 @@
-//! Port of `LyricsPanel.js` and `LyricsPicker.js`. Synced lyrics only; the playing line lights up
-//! as a whole (word timing is too often off to sweep through a line).
+//! Port of `LyricsPanel.js` and `LyricsPicker.js`. Synced lyrics only. The playing line fills word
+//! by word when the lyrics say when each word is sung, and lights up as a whole when they don't.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -92,7 +92,7 @@ pub enum Msg {
     Picked(TrackId, Box<Lyrics>),
 }
 
-/// Per-word widths for every line, and the width of a space.
+/// Widths of every line's words, each with the space after it, and the width of a space.
 type Widths = (Vec<Vec<f32>>, f32);
 
 #[derive(Default)]
@@ -150,6 +150,22 @@ pub fn line_opacity(distance: f32) -> f32 {
     at(lo) + (at(lo + 1.0) - at(lo)) * t
 }
 
+/// The alpha that, drawn over `under`, comes out as `want`.
+fn over(want: f32, under: f32) -> f32 {
+    if under >= 1.0 {
+        return 0.0;
+    }
+    ((want - under) / (1.0 - under)).clamp(0.0, 1.0)
+}
+
+/// How much of a word is filled at `t`. With reduced motion words light up at once.
+fn sung_part(w: &WordTiming, t: f64) -> f32 {
+    if crate::anim::reduced_motion() {
+        return if t >= w.s { 1.0 } else { 0.0 };
+    }
+    w.progress(t) as f32
+}
+
 impl State {
     pub fn lines(&self) -> &[LyricLine] {
         self.lyrics.as_ref().map_or(&[], |l| l.synced.as_slice())
@@ -175,17 +191,19 @@ impl State {
             return hit.clone();
         }
         let size = v.font_size();
+        let space = text_measure::width("a a", size, LINE_FONT)
+            - 2.0 * text_measure::width("a", size, LINE_FONT);
         let computed: Vec<Vec<f32>> = self
             .timings
             .iter()
             .map(|line| {
                 line.iter()
-                    .map(|w| text_measure::width(&w.w, size, LINE_FONT))
+                    .map(|w| {
+                        text_measure::width(&w.w, size, LINE_FONT) + if w.gap { space } else { 0.0 }
+                    })
                     .collect()
             })
             .collect();
-        let space = text_measure::width("a a", size, LINE_FONT)
-            - 2.0 * text_measure::width("a", size, LINE_FONT);
         self.widths
             .borrow_mut()
             .insert(key, (computed.clone(), space));
@@ -194,12 +212,12 @@ impl State {
 
     /// Top and height of every line inside the scrolled content (excluding the box padding).
     pub fn line_boxes(&self, v: Variant, avail: f32) -> Vec<(f32, f32)> {
-        let (widths, space) = self.widths(v);
+        let (widths, _) = self.widths(v);
         let mut y = 0.0;
         widths
             .iter()
             .map(|w| {
-                let n = text_measure::wrapped_lines(w, space, avail);
+                let n = text_measure::wrapped_lines(w, 0.0, avail);
                 let h = n as f32 * v.line_height() + v.line_pad() * 2.0;
                 let top = y;
                 y += h;
@@ -260,6 +278,15 @@ impl App {
         }
     }
 
+    /// Where the shown track is, in seconds, as far as lyrics are concerned.
+    fn lyrics_time(&self) -> f64 {
+        let now_s = match self.remote() {
+            Some(r) => r.position(self.now),
+            None => self.display_position(),
+        };
+        now_s + LOOKAHEAD
+    }
+
     /// Follows the playhead; returns a scroll task when the active line changed.
     pub(crate) fn lyrics_tick(&mut self) -> Task<Message> {
         let v = self.current_lyrics_variant();
@@ -267,11 +294,7 @@ impl App {
         if st.lines().is_empty() {
             return Task::none();
         }
-        let now_s = match self.remote() {
-            Some(r) => r.position(self.now),
-            None => self.display_position(),
-        };
-        let t = now_s + LOOKAHEAD;
+        let t = self.lyrics_time();
         let i = active_line(st.lines(), t);
         let view_h = self.lyrics_view_height(v);
         let mut task = Task::none();
@@ -458,7 +481,8 @@ impl App {
 
     fn lyric_lines(&self, v: Variant, p: Palette) -> Element<'_, Message> {
         let st = &self.ui.lyrics;
-        let (_, space) = st.widths(v);
+        let (widths, space) = st.widths(v);
+        let t = self.lyrics_time();
         let pos = self.anim.value("lyr-pos", st.active as f32);
         let size = v.font_size();
         let h = v.line_height();
@@ -479,16 +503,40 @@ impl App {
                 edge_fade(mid, view_h, EDGE_FADE)
             });
             let color = alpha(p.on_surface, (0.42 + 0.58 * lit) * op.max(lit) * edge);
-            let mut words = iced::widget::Row::new().spacing(space).width(Length::Fill);
-            for w in &st.timings[i] {
-                words = words.push(
+            // Words still to come look like an unlit line; both colours meet as the line fades.
+            let unsung = alpha(p.on_surface, 0.42 * op * edge);
+            let overlay = iced::Color {
+                a: over(color.a, unsung.a),
+                ..color
+            };
+            let sweeps = lit > 0.0 && line.words.is_some();
+            let mut words = iced::widget::Row::new().width(Length::Fill);
+            for (w, full) in st.timings[i].iter().zip(&widths[i]) {
+                let label = |color| {
                     text(w.w.clone())
                         .size(size)
                         .font(LINE_FONT)
                         .line_height(iced::Pixels(h))
                         .wrapping(text::Wrapping::None)
-                        .color(color),
-                );
+                        .color(color)
+                };
+                let gap = if w.gap { space } else { 0.0 };
+                let sung = if sweeps { sung_part(w, t) } else { 1.0 };
+                let word: Element<'_, Message> = if sung >= 1.0 {
+                    label(color).into()
+                } else if sung <= 0.0 {
+                    label(unsung).into()
+                } else {
+                    // A dim word with its sung part drawn bright on top.
+                    stack![
+                        label(unsung),
+                        container(label(overlay))
+                            .width((full - gap) * sung)
+                            .clip(true),
+                    ]
+                    .into()
+                };
+                words = words.push(container(word).padding(iced::Padding::ZERO.right(gap)));
             }
             let words = if v == Variant::Bare {
                 words.wrap().align_x(Alignment::Center)

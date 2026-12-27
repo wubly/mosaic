@@ -347,6 +347,9 @@ async fn dispatch(dirs: Dirs, cmd: &[String]) -> Result<()> {
             println!("{:?}", l.meta);
             for line in l.synced.iter().take(10) {
                 println!("[{:.2}] {}", line.t, line.text);
+                for w in line.words.iter().flatten() {
+                    println!("    {:.2} {}", w.t, w.w);
+                }
             }
             if l.synced.is_empty() {
                 println!(

@@ -9,7 +9,7 @@ use mosaic_core::storage::{read_json, write_json_atomic, LYRICS_CHOICES_FILE};
 use serde_json::Value;
 use std::collections::HashMap;
 
-use super::parse::{empty_lyrics, has_word_stamps, kind_of, parse_lrc, parse_title, shape_lyrics};
+use super::parse::{empty_lyrics, kind_of, parse_lrc, parse_title, shape_lyrics};
 use super::{Lyrics, LyricsKind, LyricsMeta, Record};
 use crate::Services;
 
@@ -39,6 +39,12 @@ pub struct Candidates {
     pub chosen: Option<String>,
     pub query: String,
 }
+
+/// How far a word-synced version's length may be from the track's to be preferred over a
+/// closer one without words; any further and its words belong to another edit.
+const WORDS_MAX_DIFF: f64 = 2.0;
+/// How long to look for a word-synced version once line-synced lyrics are in hand.
+const WORDS_SEARCH_TIMEOUT: Duration = Duration::from_secs(5);
 
 type Choices = HashMap<String, Record>;
 
@@ -199,8 +205,9 @@ fn same_artist(want: &[String], theirs: &str) -> bool {
             .any(|w| !w.is_empty() && (theirs.contains(w.as_str()) || w.contains(theirs)))
 }
 
-/// The best synced record that is this song by this artist. Duration alone never qualifies
-/// a record: a different song of the same length is still a different song.
+/// The best synced record that is this song by this artist, word-synced if one is the same
+/// length. Duration alone never qualifies a record: a different song of the same length is
+/// still a different song.
 fn pick(records: Vec<Record>, plan: &Plan) -> Option<Record> {
     let want_track: Vec<String> = plan.tracks.iter().map(|t| match_key(t)).collect();
     let want_artist: Vec<String> = plan.artists.iter().map(|a| match_key(a)).collect();
@@ -219,20 +226,21 @@ fn pick(records: Vec<Record>, plan: &Plan) -> Option<Record> {
             title && artist && (plan.dur <= 0 || d <= 20.0)
         })
         .collect();
-    acceptable.sort_by(|a, b| diff(a, plan.dur).total_cmp(&diff(b, plan.dur)));
+    let has_words =
+        |r: &Record| plan.dur > 0 && r.has_words() && diff(r, plan.dur) <= WORDS_MAX_DIFF;
+    acceptable.sort_by(|a, b| {
+        has_words(b)
+            .cmp(&has_words(a))
+            .then(diff(a, plan.dur).total_cmp(&diff(b, plan.dur)))
+    });
     acceptable.into_iter().next()
 }
 
 /// Lower is better; synced and word-stamped versions get a bonus, distance is capped at 60 s.
 pub fn score_candidate(record: &Record, dur: i64) -> f64 {
-    let synced = record.synced_lyrics.as_deref().filter(|s| !s.is_empty());
     diff(record, dur).min(60.0)
-        - if synced.is_some() { 12.0 } else { 0.0 }
-        - if synced.is_some_and(has_word_stamps) {
-            6.0
-        } else {
-            0.0
-        }
+        - if record.has_synced() { 12.0 } else { 0.0 }
+        - if record.has_words() { 6.0 } else { 0.0 }
 }
 
 impl Services {
@@ -269,8 +277,19 @@ impl Services {
     async fn auto_lyrics(&self, args: &LyricsArgs) -> Option<Record> {
         let plan = plan(&args.title, &args.artist, args.duration_ms);
         let exact = join_all(plan.exact.iter().map(|q| self.lrclib(q, 2))).await;
-        if let Some(found) = pick(exact.into_iter().flat_map(records).collect(), &plan) {
-            return Some(found);
+        let exact: Vec<Record> = exact.into_iter().flat_map(records).collect();
+        if let Some(found) = pick(exact.clone(), &plan) {
+            if found.has_words() || plan.dur <= 0 {
+                return Some(found);
+            }
+            // The exact lookup returns one version of many; another may have word timings.
+            let by_artist = plan.artists.len().min(2);
+            let more = join_all(plan.fuzzy[..by_artist].iter().map(|q| self.lrclib(q, 1)));
+            let Ok(more) = tokio::time::timeout(WORDS_SEARCH_TIMEOUT, more).await else {
+                return Some(found);
+            };
+            let all = exact.into_iter().chain(more.into_iter().flat_map(records));
+            return pick(all.collect(), &plan);
         }
         let fuzzy = join_all(plan.fuzzy.iter().map(|q| self.lrclib(q, 2))).await;
         pick(fuzzy.into_iter().flat_map(records).collect(), &plan)

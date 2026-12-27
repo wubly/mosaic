@@ -1,5 +1,6 @@
 ## 0.7.3
 
+- lyrics fill word by word when lrclib knows when each word is sung; other lyrics still light up a line at a time
 - spotify tries librespot first (sign in to it on the spotify account page; eq, leveling and the visualizer work with it), then soloist if you've added an api key, then the web view on windows and macos
 - soloist now works on windows and macos too; mosaic downloads and updates it by itself, you only add your api key
 - fixed spotify's web player starting at full volume no matter where the volume slider was

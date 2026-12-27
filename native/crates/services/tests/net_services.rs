@@ -40,6 +40,25 @@ async fn net_lrclib_returns_synced_lyrics() {
 
 #[tokio::test]
 #[ignore]
+async fn net_lrclib_returns_word_timings() {
+    let (s, _dir) = services();
+    let args = LyricsArgs {
+        id: mosaic_core::model::TrackId::Num(2),
+        title: "Blinding Lights".into(),
+        artist: "The Weeknd".into(),
+        duration_ms: 200_000,
+        lrc_path: None,
+    };
+    let lyrics = s.get_lyrics(&args).await;
+    assert!(
+        lyrics.synced.iter().any(|l| l.words.is_some()),
+        "no word timings: {:?}",
+        lyrics.meta
+    );
+}
+
+#[tokio::test]
+#[ignore]
 async fn net_monochrome_search_and_stream() {
     let (s, _dir) = services();
     let tracks = s.mono_search("daft punk one more time").await.unwrap();

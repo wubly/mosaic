@@ -4,6 +4,7 @@ use mosaic_core::lyrics_timing::{LyricLine, LyricWord};
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
+use super::lyricsfile::parse_lyricsfile;
 use super::{Lyrics, LyricsKind, LyricsMeta, Record};
 
 fn re(pattern: &str) -> Regex {
@@ -128,6 +129,8 @@ pub fn parse_lrc(lrc: &str) -> Vec<LyricLine> {
                 .map(|m| LyricWord {
                     t: stamp(&m[1], &m[2]),
                     w: m[3].trim().to_string(),
+                    end: None,
+                    gap: true,
                 })
                 .filter(|w| !w.w.is_empty())
                 .collect::<Vec<_>>()
@@ -152,12 +155,11 @@ pub fn kind_of(record: &Record) -> LyricsKind {
     if record.instrumental == Some(true) {
         return LyricsKind::Instrumental;
     }
-    if let Some(synced) = record.synced_lyrics.as_deref().filter(|s| !s.is_empty()) {
-        return if has_word_stamps(synced) {
-            LyricsKind::Word
-        } else {
-            LyricsKind::Synced
-        };
+    if record.has_words() {
+        return LyricsKind::Word;
+    }
+    if record.has_synced() {
+        return LyricsKind::Synced;
     }
     if record
         .plain_lyrics
@@ -186,13 +188,24 @@ pub fn empty_lyrics() -> Lyrics {
 }
 
 pub fn shape_lyrics(record: &Record, origin: &str) -> Lyrics {
-    Lyrics {
-        synced: record
+    let timed = record
+        .has_words()
+        .then(|| parse_lyricsfile(record.lyricsfile.as_deref()?))
+        .flatten();
+    let synced = timed.unwrap_or_else(|| {
+        record
             .synced_lyrics
             .as_deref()
-            .filter(|s| !s.is_empty())
             .map(parse_lrc)
-            .unwrap_or_default(),
+            .unwrap_or_default()
+    });
+    // What the lines really carry, in case the words turned out unusable.
+    let kind = match kind_of(record) {
+        LyricsKind::Word if synced.iter().all(|l| l.words.is_none()) => LyricsKind::Synced,
+        kind => kind,
+    };
+    Lyrics {
+        synced,
         plain: record.plain_lyrics.clone().unwrap_or_default(),
         meta: LyricsMeta {
             origin: origin.into(),
@@ -200,7 +213,7 @@ pub fn shape_lyrics(record: &Record, origin: &str) -> Lyrics {
             title: record.track_name.clone().unwrap_or_default(),
             artist: record.artist_name.clone().unwrap_or_default(),
             album: record.album_name.clone().unwrap_or_default(),
-            kind: kind_of(record),
+            kind,
         },
     }
 }

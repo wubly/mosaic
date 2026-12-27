@@ -33,6 +33,7 @@ tracing = "0.1.44"
 unicode-normalization = "0.1.26"
 url = "2.5.9"
 walkdir = "2.5.1"
+serde-saphyr = { version = "3.2.0", default-features = false, features = ["deserialize"] }
 
 [dev-dependencies]
 mosaic-core = { path = "../core" }

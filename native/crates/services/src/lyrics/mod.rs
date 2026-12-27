@@ -1,5 +1,6 @@
 pub mod genius;
 pub mod lrclib;
+pub mod lyricsfile;
 pub mod parse;
 pub mod service;
 
@@ -61,13 +62,27 @@ pub struct Record {
     pub instrumental: Option<bool>,
     pub synced_lyrics: Option<String>,
     pub plain_lyrics: Option<String>,
+    pub has_word_sync: Option<bool>,
+    /// YAML with word timings; see [`lyricsfile`].
+    pub lyricsfile: Option<String>,
 }
 
 impl Record {
+    /// Whether the record says when each word is sung.
+    pub fn has_words(&self) -> bool {
+        (self.has_word_sync == Some(true) && self.lyricsfile.is_some())
+            || self
+                .synced_lyrics
+                .as_deref()
+                .is_some_and(parse::has_word_stamps)
+    }
+
     pub fn has_synced(&self) -> bool {
-        self.synced_lyrics
-            .as_deref()
-            .is_some_and(|s| !s.trim().is_empty())
+        self.has_words()
+            || self
+                .synced_lyrics
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
     }
 
     pub fn has_lyrics(&self) -> bool {

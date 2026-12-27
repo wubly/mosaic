@@ -83,6 +83,46 @@ fn pick_needs_the_same_song_and_artist_with_synced_lyrics() {
     assert_eq!(pick(vec![featuring], &p).and_then(|r| r.id), Some(8));
 }
 
+fn with_words(mut r: Record) -> Record {
+    r.has_word_sync = Some(true);
+    r.lyricsfile = Some(
+        "lines:\n- text: a\n  start_ms: 1500\n  words:\n  - text: a\n    start_ms: 1600\n".into(),
+    );
+    r
+}
+
+#[test]
+fn pick_prefers_words_only_at_the_same_length() {
+    let p = plan("Artist - Song", "Uploader", 200_000);
+    let synced = Some("[00:01.00] a");
+    let exact = rec(1, "Song", "Artist", 200.0, synced, None);
+    let words = with_words(rec(2, "Song", "Artist", 201.0, synced, None));
+    let other_edit = with_words(rec(3, "Song", "Artist", 206.0, synced, None));
+    let other_song = with_words(rec(4, "Else", "Artist", 200.0, synced, None));
+
+    let id = |records: &[&Record]| {
+        pick(records.iter().map(|r| (*r).clone()).collect(), &p).and_then(|r| r.id)
+    };
+    assert_eq!(id(&[&exact, &words]), Some(2));
+    assert_eq!(id(&[&exact, &other_edit, &other_song]), Some(1));
+    assert_eq!(id(&[&other_edit]), Some(3));
+    assert_eq!(score_candidate(&words, 201), -18.0);
+}
+
+#[test]
+fn shaping_uses_the_word_timings() {
+    let r = with_words(rec(1, "t", "a", 1.0, Some("[00:01.00] a"), None));
+    let l = shape_lyrics(&r, "lrclib");
+    assert_eq!((l.synced[0].t, l.meta.kind), (1.5, LyricsKind::Word));
+
+    let broken = Record {
+        lyricsfile: Some("lines: [".into()),
+        ..r
+    };
+    let l = shape_lyrics(&broken, "lrclib");
+    assert_eq!((l.synced[0].t, l.meta.kind), (1.0, LyricsKind::Synced));
+}
+
 #[test]
 fn titles_match_whole_not_by_a_short_word_inside() {
     assert!(same_title("song", "song"));

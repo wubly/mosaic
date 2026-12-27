@@ -43,3 +43,11 @@ fn labels_match_the_js() {
     assert_eq!(kind_label(LyricsKind::Word), "Word synced");
     assert_eq!(kind_label(LyricsKind::None), "No lyrics");
 }
+
+#[test]
+fn the_overlay_matches_a_finished_word() {
+    for (want, under) in [(1.0, 0.42), (0.75, 0.4), (0.23, 0.23)] {
+        let a = over(want, under);
+        assert!((a + under * (1.0 - a) - want).abs() < 1e-6);
+    }
+}
