@@ -7,41 +7,43 @@ fn track_uris_parse_and_garbage_does_not() {
     assert!(parse_uri("").is_none());
 }
 
-fn soloist(enabled: bool, key: &str) -> SoloistSettings {
+fn soloist(key: &str) -> SoloistSettings {
     SoloistSettings {
-        enabled,
         api_key: key.into(),
         ..Default::default()
     }
 }
 
 #[test]
-fn librespot_goes_first_and_the_picked_fallback_takes_over() {
-    let web = soloist(false, "key");
-    let sol = soloist(true, "key");
-    assert_eq!(choose(true, &web, false), Kind::Librespot);
-    assert_eq!(choose(true, &sol, false), Kind::Librespot);
-    assert_eq!(choose(true, &web, true), Kind::Web);
-    assert_eq!(choose(true, &sol, true), Kind::Soloist);
+fn librespot_then_soloist_then_the_web_view() {
+    use Kind::*;
+    assert_eq!(chain(true, &soloist("key")), [Librespot, Soloist, Web]);
     assert_eq!(
-        choose(true, &soloist(true, " "), true),
-        Kind::Web,
+        chain(true, &soloist(" ")),
+        [Librespot, Web],
         "Soloist can't run without a key"
     );
+    assert_eq!(chain(false, &soloist("key")), [Librespot, Soloist]);
+    assert_eq!(chain(false, &soloist("")), [Librespot]);
 }
 
 #[test]
-fn linux_uses_soloist_once_a_key_is_saved() {
-    assert_eq!(choose(false, &soloist(false, "key"), false), Kind::Soloist);
-    assert_eq!(choose(false, &soloist(false, ""), false), Kind::Librespot);
-    assert_eq!(choose(false, &soloist(false, ""), true), Kind::Librespot);
+fn a_resting_player_is_skipped_and_the_last_one_always_plays() {
+    use Kind::*;
+    let all = [Librespot, Soloist, Web];
+    assert_eq!(choose(&all, |_| false), Librespot);
+    assert_eq!(choose(&all, |k| k == Librespot), Soloist);
+    assert_eq!(choose(&all, |k| k != Web), Web);
+    assert_eq!(choose(&all, |k| k == Soloist), Librespot);
+    assert_eq!(choose(&all, |_| true), Web);
+    assert_eq!(choose(&[Librespot], |_| true), Librespot);
 }
 
 #[test]
 fn a_refused_account_stays_on_the_fallback_but_a_hiccup_passes() {
     let now = Instant::now();
-    let later = now + LIBRESPOT_REST;
-    for lasting in [KEY_REFUSED, NEEDS_PREMIUM, NO_LOGIN] {
+    let later = now + BACKEND_REST;
+    for lasting in [KEY_REFUSED, NEEDS_PREMIUM, NO_LOGIN, NOT_PAIRED] {
         assert!(!Rest::after(lasting, now).over(later), "{lasting}");
     }
     let passing = Rest::after(UNAVAILABLE, now);

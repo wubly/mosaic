@@ -246,9 +246,20 @@ fn every_platform_gets_its_own_build() {
 }
 
 #[test]
-fn settings_saved_before_the_choice_existed_keep_the_web_view() {
-    let old: SoloistSettings = serde_json::from_str(r#"{"path":"","apiKey":"k"}"#).unwrap();
-    assert!(old.configured() && !old.enabled);
+fn a_track_still_buffering_after_the_previous_one_has_not_started() {
+    let mut t = Tracker::default();
+    t.on_event(&playing("spotify:track:old"));
+    t.begin("spotify:track:a", 0, target(Arc::default()));
+    let next = json!({ "type": "track_changed", "item": { "uri": "spotify:track:a" } });
+    assert_eq!(t.on_event(&next), Action::None);
+    assert!(
+        !t.started,
+        "the old track's status says nothing about this one"
+    );
+    t.on_event(&json!({ "type": "playback_changed", "status": "buffering" }));
+    assert!(!t.started);
+    t.on_event(&json!({ "type": "playback_changed", "status": "playing" }));
+    assert!(t.started);
 }
 
 /// Packs `name` (with `body`) into an archive like Spotify's: a zip on Windows, else a tar.gz.

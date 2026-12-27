@@ -65,8 +65,6 @@ pub async fn resolve_stream(
 async fn spotify(services: &Services, track: &Track, seek_to: f64) -> Result<Stream, String> {
     use mosaic_services::spotify::playback::begin_load;
 
-    /// How long librespot gets to produce the first audio before the fallback takes over.
-    const FIRST_AUDIO: std::time::Duration = std::time::Duration::from_secs(12);
     let superseded = || Err("Another track was started".to_string());
 
     let ticket = begin_load();
@@ -79,25 +77,25 @@ async fn spotify(services: &Services, track: &Track, seek_to: f64) -> Result<Str
         if !ticket.current() {
             return superseded();
         }
-        if !playback.has_fallback() {
+        if !services.spotify_has_fallback(&playback) {
             return spotify_load(&playback, track, seek_to, None);
         }
         let (tx, started) = tokio::sync::oneshot::channel();
         let failed = match spotify_load(&playback, track, seek_to, Some(tx)) {
-            Ok(stream) => match tokio::time::timeout(FIRST_AUDIO, started).await {
+            Ok(stream) => match tokio::time::timeout(playback.first_audio(), started).await {
                 Ok(Ok(Ok(()))) => return Ok(stream),
                 Ok(Ok(Err(message))) => message,
-                Ok(Err(_)) => "librespot dropped the track".into(),
-                Err(_) => "librespot didn't start the track in time".into(),
+                Ok(Err(_)) => "the player dropped the track".into(),
+                Err(_) => "the player didn't start the track in time".into(),
             },
             Err(message) => message,
         };
-        // A newer load took librespot over; this one says nothing about whether it works.
+        // A newer load took the player over; this one says nothing about whether it works.
         if !ticket.current() {
             return superseded();
         }
         playback.stop();
-        services.spotify_librespot_failed(&failed);
+        services.spotify_failed(&playback, &failed);
     }
 }
 

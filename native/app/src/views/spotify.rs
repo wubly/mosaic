@@ -105,8 +105,6 @@ pub struct State {
     pub client_id: String,
     /// Spotify Soloist settings being edited (path to the binary and the user's API key).
     pub soloist_path: String,
-    /// Soloist is picked as what plays when librespot can't (Windows and macOS).
-    pub soloist_on: bool,
     pub soloist_key: String,
     /// The user's own and collaborative playlists, for "Add to playlist".
     pub editable: Vec<PlaylistCard>,
@@ -128,7 +126,6 @@ impl Default for State {
             error: String::new(),
             client_id: String::new(),
             soloist_path: String::new(),
-            soloist_on: false,
             soloist_key: String::new(),
             editable: Vec::new(),
             queue: (None, Vec::new()),
@@ -191,7 +188,6 @@ impl App {
         {
             let soloist = self.services.soloist_settings();
             self.ui.spotify.soloist_path = soloist.path;
-            self.ui.spotify.soloist_on = soloist.enabled;
             self.services.set_spotify_volume(self.settings().volume);
             self.ui.spotify.soloist_key = soloist.api_key;
         }

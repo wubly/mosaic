@@ -66,10 +66,6 @@ const LEAD_SECS: f64 = 0.6;
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SoloistSettings {
-    /// Windows and macOS: play through Soloist instead of the web view when librespot can't.
-    /// Linux has no web view and uses Soloist whenever a key is saved.
-    #[serde(default)]
-    pub enabled: bool,
     /// Path to the `soloist` executable; empty means the copy Mosaic downloaded, then `PATH` and
     /// `~/.local/bin`.
     #[serde(default)]
@@ -79,6 +75,7 @@ pub struct SoloistSettings {
 }
 
 impl SoloistSettings {
+    /// Soloist is used once it has a key.
     pub fn configured(&self) -> bool {
         !self.api_key.trim().is_empty()
     }
@@ -92,11 +89,11 @@ impl Services {
     pub fn soloist_save(&self, settings: &SoloistSettings) -> Result<()> {
         let path = self.inner.dirs.file(SETTINGS_FILE);
         let clean = SoloistSettings {
-            enabled: settings.enabled,
             path: settings.path.trim().to_string(),
             api_key: settings.api_key.trim().to_string(),
         };
         write_json_atomic(&path, &clean)?;
+        super::playback::retry_soloist();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -465,6 +462,11 @@ impl Tracker {
             "track_changed" => {
                 if let Some(uri) = event_uri(ev) {
                     self.uri = Some(uri);
+                }
+                // The status is still the previous track's: a load hasn't started until Soloist
+                // says it's playing this one (it may yet fail while buffering).
+                if self.want.is_some() && !self.started {
+                    return Action::None;
                 }
             }
             "queue_changed" => {
@@ -972,6 +974,7 @@ impl Services {
         let _ = tokio::fs::remove_dir_all(&staging).await;
         let result = self.soloist_fetch(file, &staging).await;
         let _ = tokio::fs::remove_dir_all(&staging).await;
+        super::playback::retry_soloist();
         result
     }
 
