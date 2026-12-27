@@ -25,6 +25,8 @@ const RATE: f32 = 18.0;
 pub struct Smooth<'a, Message> {
     content: Element<'a, Message>,
     horizontal: bool,
+    /// Sent whenever the wheel or a touchpad moves the scrollable.
+    on_wheel: Option<Box<dyn Fn() -> Message + 'a>>,
 }
 
 /// Wraps a vertical scrollable.
@@ -32,6 +34,19 @@ pub fn smooth<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Elem
     Element::new(Smooth {
         content: content.into(),
         horizontal: false,
+        on_wheel: None,
+    })
+}
+
+/// Like `smooth`, and sends `message` whenever the user (not the app) scrolls.
+pub fn smooth_notify<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    message: Message,
+) -> Element<'a, Message> {
+    Element::new(Smooth {
+        content: content.into(),
+        horizontal: false,
+        on_wheel: Some(Box::new(move || message.clone())),
     })
 }
 
@@ -40,6 +55,7 @@ pub fn carousel<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> El
     Element::new(Smooth {
         content: content.into(),
         horizontal: true,
+        on_wheel: None,
     })
 }
 
@@ -313,6 +329,9 @@ impl<Message> Smooth<'_, Message> {
         let moved = after.offset - before.offset;
         let state = tree.state.downcast_mut::<State>();
         if moved.x.abs() > 0.01 || moved.y.abs() > 0.01 {
+            if let Some(on_wheel) = &self.on_wheel {
+                shell.publish(on_wheel());
+            }
             if !notched {
                 // Touchpads already scroll smoothly; just stay out of the way.
                 state.target = None;

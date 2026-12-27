@@ -5,6 +5,7 @@
 - soloist now works on windows and macos too; mosaic downloads and updates it by itself, you only add your api key
 - fixed spotify's web player starting at full volume no matter where the volume slider was
 - fixed windows' media controls showing "Mosaic Spotify player" instead of the song that's playing
+- fixed lyrics disappearing when you scroll past the lines around the one playing; following also waits 3 seconds after you scroll
 
 ## 0.7.2
 

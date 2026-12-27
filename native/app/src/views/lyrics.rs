@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use iced::widget::{
     button, column, container, mouse_area, responsive, row, scrollable, stack, text, text_input,
@@ -83,6 +84,10 @@ pub fn kind_label(kind: LyricsKind) -> &'static str {
 pub enum Msg {
     Loaded(TrackId, Box<Lyrics>),
     SeekTo(f64),
+    /// The view is at this offset now, whoever scrolled it.
+    Scrolled(f32),
+    /// The user scrolled.
+    Browsing,
     OpenPicker,
     ClosePicker,
     Candidates(TrackId, Box<Candidates>),
@@ -111,6 +116,10 @@ pub struct State {
     measured: [Cell<f32>; 3],
     /// The viewport height the current scroll target was worked out for.
     scrolled_for: f32,
+    /// How far the view is scrolled.
+    offset: f32,
+    /// When the user last scrolled, until the view follows the playhead again.
+    browsing: Option<Instant>,
     pub picker: Option<Picker>,
     /// word widths per font size, filled on first use.
     widths: RefCell<HashMap<u32, Widths>>,
@@ -121,8 +130,17 @@ pub fn active_line(lines: &[LyricLine], t: f64) -> isize {
     lines.partition_point(|l| l.t <= t) as isize - 1
 }
 
-/// How far from the viewport's top or bottom lines start fading out.
+/// How far from the viewport's top or bottom lines start fading out, and while the user scrolls.
 const EDGE_FADE: f32 = 96.0;
+const EDGE_FADE_BROWSING: f32 = 32.0;
+
+/// How long after the user's last scroll the view goes back to following the playhead.
+const BROWSE_HOLD: Duration = Duration::from_secs(3);
+
+/// Whether the user scrolled so recently that the view should stay put.
+fn holds(browsing: Option<Instant>, now: Instant) -> bool {
+    browsing.is_some_and(|at| now.saturating_duration_since(at) < BROWSE_HOLD)
+}
 
 /// 1 inside the viewport, easing to 0 as a line's middle (`mid`, in viewport pixels) reaches
 /// either edge.
@@ -245,6 +263,7 @@ impl App {
         };
         self.ui.lyrics.clear(Some(track.id.clone()));
         self.anim.reset("lyr-pos", -1.0, 170.0, 26.0);
+        self.anim.reset("lyr-browse", 0.0, 170.0, 26.0);
         let services = self.services.clone();
         let id = track.id.clone();
         Task::perform(
@@ -287,6 +306,16 @@ impl App {
         now_s + LOOKAHEAD
     }
 
+    /// Ends the user's scrolling: the next tick glides from where they left off to the playhead.
+    fn lyrics_follow(&mut self) {
+        let st = &mut self.ui.lyrics;
+        if st.browsing.take().is_some() {
+            st.scrolled_for = 0.0;
+            self.anim.reset("lyr-scroll", st.offset, 170.0, 28.0);
+            self.anim.spring("lyr-browse", 0.0, 170.0, 26.0);
+        }
+    }
+
     /// Follows the playhead; returns a scroll task when the active line changed.
     pub(crate) fn lyrics_tick(&mut self) -> Task<Message> {
         let v = self.current_lyrics_variant();
@@ -296,6 +325,15 @@ impl App {
         }
         let t = self.lyrics_time();
         let i = active_line(st.lines(), t);
+        if holds(st.browsing, self.now) {
+            if i != st.active {
+                self.ui.lyrics.active = i;
+                self.anim.spring("lyr-pos", i as f32, 170.0, 26.0);
+            }
+            return Task::none();
+        }
+        self.lyrics_follow();
+        let st = &self.ui.lyrics;
         let view_h = self.lyrics_view_height(v);
         let mut task = Task::none();
         let resized = (view_h - st.scrolled_for).abs() > 1.0;
@@ -346,9 +384,19 @@ impl App {
                 Task::none()
             }
             Msg::SeekTo(t) => {
+                self.lyrics_follow();
                 self.pos_at = self.now;
                 let seek = self.player_input(crate::player::PlayerInput::Seek(t));
                 Task::batch([seek, self.lyrics_tick()])
+            }
+            Msg::Scrolled(y) => {
+                self.ui.lyrics.offset = y;
+                Task::none()
+            }
+            Msg::Browsing => {
+                self.ui.lyrics.browsing = Some(Instant::now());
+                self.anim.spring("lyr-browse", 1.0, 170.0, 26.0);
+                Task::none()
             }
             Msg::OpenPicker => {
                 let Some(track) = self.player.track.clone() else {
@@ -486,10 +534,12 @@ impl App {
         let pos = self.anim.value("lyr-pos", st.active as f32);
         let size = v.font_size();
         let h = v.line_height();
-        // Where each line sits in the viewport while the view follows the playhead, so lines
-        // fade out towards the top and bottom edges instead of being cut off flat.
+        // Where each line sits in the viewport, so lines fade out towards the top and bottom edges
+        // instead of being cut off flat.
         let view_h = self.lyrics_view_height(v);
-        let scroll_y = self.anim.value("lyr-scroll", 0.0);
+        // While the user scrolls, lines far from the playing one are as readable as those near it.
+        let browse = self.anim.value("lyr-browse", 0.0).clamp(0.0, 1.0);
+        let band = EDGE_FADE + (EDGE_FADE_BROWSING - EDGE_FADE) * browse;
         let pad = box_padding(v, view_h).0;
         let boxes = st.line_boxes(v, self.lyrics_avail_width(v));
         let mut col = column![].width(Length::Fill);
@@ -498,9 +548,10 @@ impl App {
             // The playing line is fully lit; the glow eases between lines as `pos` springs.
             let lit = (1.0 - distance).clamp(0.0, 1.0);
             let op = line_opacity(distance);
+            let op = op + (1.0 - op) * browse;
             let edge = boxes.get(i).map_or(1.0, |(top, bh)| {
-                let mid = pad + top + bh / 2.0 - scroll_y;
-                edge_fade(mid, view_h, EDGE_FADE)
+                let mid = pad + top + bh / 2.0 - st.offset;
+                edge_fade(mid, view_h, band)
             });
             let color = alpha(p.on_surface, (0.42 + 0.58 * lit) * op.max(lit) * edge);
             // Words still to come look like an unlit line; both colours meet as the line fades.
@@ -615,14 +666,15 @@ impl App {
             left: side,
         }))
         .id(SCROLL_ID)
+        .on_scroll(|v| Message::Lyrics(Msg::Scrolled(v.absolute_offset().y)))
         .style(move |theme, status| {
             let mut s = styles::scrollbar(p)(theme, status);
             s.vertical_rail.scroller.background = iced::Color::TRANSPARENT.into();
             s
         })
         .height(Length::Fill);
-        let scroll = crate::widgets::smooth::smooth(scroll);
-        // Lines far from the playing one are already faint, so the edges need no overlay (a
+        let scroll = crate::widgets::smooth::smooth_notify(scroll, Message::Lyrics(Msg::Browsing));
+        // Lines fade out near the edges, so those need no overlay (a
         // flat shade can't match the artwork gradient behind it and shows as a dark band).
         // The sensor records the real viewport height for centring the playing line.
         let measured = &st.measured[v.slot()];

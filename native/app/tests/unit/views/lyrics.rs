@@ -28,6 +28,16 @@ fn lines_fade_out_at_the_viewport_edges() {
 }
 
 #[test]
+fn scrolling_pauses_following_for_a_moment() {
+    let at = Instant::now();
+    assert!(!holds(None, at));
+    assert!(holds(Some(at), at));
+    // The frame clock may be behind while nothing plays.
+    assert!(holds(Some(at + Duration::from_secs(9)), at));
+    assert!(!holds(Some(at), at + BROWSE_HOLD));
+}
+
+#[test]
 fn opacity_steps_with_distance() {
     assert_eq!(line_opacity(0.0), 1.0);
     assert!((line_opacity(1.0) - 0.55).abs() < 1e-6);
