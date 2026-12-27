@@ -972,7 +972,7 @@ impl App {
         column![
             column![
                 text("Spotify Soloist").size(16),
-                text("Spotify no longer gives newer accounts playback keys through librespot. Soloist is Spotify's official headless player and works for those accounts. Mosaic downloads it from Spotify, and again when a build expires (after 90 days). It needs an API key of your own: make one with the button below, paste it here and save. To pair, pick \u{201c}Mosaic\u{201d} from the devices menu in the Spotify app once. Soloist plays straight to your speakers, so EQ, leveling, crossfade and the visualizer don't apply to Spotify tracks.")
+                text("Paste your API key and press Save. Then pick \u{201c}Mosaic\u{201d} once in the Spotify app's devices menu.")
                     .size(13)
                     .color(p.on_surface_variant),
             ]
@@ -1012,17 +1012,15 @@ impl App {
 
 /// Which players Mosaic tries for Spotify, and in what order.
 fn player_order<'a>(p: Palette) -> Element<'a, Message> {
-    let last = if cfg!(target_os = "macos") {
-        " Last comes Spotify's own web player, hidden in the system's web view (WKWebView; experimental, not yet tested on macOS)."
-    } else if cfg!(windows) {
-        " Last comes Spotify's own web player, hidden in the Microsoft Edge WebView2 runtime that comes with Windows."
+    let web = if cfg!(any(windows, target_os = "macos")) {
+        ", then Spotify's web player"
     } else {
         ""
     };
     column![
         text("Spotify player").size(16),
         text(format!(
-            "Mosaic tries librespot first, which needs a sign-in of its own (the button above). It plays through Mosaic itself, so EQ, leveling and the visualizer work, but Spotify refuses it for many newer accounts. Next comes Spotify Soloist, once you've added an API key below.{last} Those play straight to your speakers. All of them need Premium. If Mosaic asks you to reconnect, disconnect and connect Spotify again above."
+            "Mosaic tries librespot, then Soloist{web}. EQ, leveling, crossfade and the visualizer only work with librespot, which Spotify refuses for many newer accounts."
         ))
         .size(13)
         .color(p.on_surface_variant),
