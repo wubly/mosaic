@@ -135,6 +135,7 @@ async fn soloist_plays_a_track_feeds_a_paced_clock_and_finishes_when_it_moves_on
     };
     playback.load("spotify:track:a", None, 0, target).unwrap();
     assert_eq!(next_command(&mut ws).await["command"], "activate");
+    assert_eq!(next_command(&mut ws).await["command"], "set_volume");
     let play = next_command(&mut ws).await;
     assert_eq!(play["command"], "play");
     assert_eq!(play["uri"], "spotify:track:a");
