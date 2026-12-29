@@ -2,6 +2,7 @@
 
 - custom themes: change colours, fonts, shapes, sizes, layout and what the rail and player bar show; make one under settings → appearance, edits apply as you save
 - fixed reopening mosaic mid-song with soloist restarting the song and leaving the play button loading
+- fixed hearing a second of spotify's own pick before your next song when a soloist track ends
 - lyrics fill word by word when lrclib knows when each word is sung; other lyrics still light up a line at a time
 - spotify tries librespot first (sign in to it on the spotify account page; eq, leveling and the visualizer work with it), then soloist if you've added an api key, then the web view on windows and macos
 - soloist now works on windows and macos too; mosaic downloads and updates it by itself, you only add your api key

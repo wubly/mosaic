@@ -102,6 +102,8 @@ pub enum Effect {
     },
     /// Ask Spotify to skip to its own next track.
     SpotifySkip,
+    /// Stop Spotify playing a track it moved on to by itself.
+    SpotifyPause,
     Toast(String),
     RecordPlay(Track),
     AddSeconds(Track, u32),
@@ -157,6 +159,10 @@ pub enum PlayerInput {
     AdoptSpotify {
         from: String,
         track: Track,
+    },
+    /// Spotify moved on from the track with URI `from`, and Mosaic isn't going to follow.
+    SpotifyStray {
+        from: String,
     },
     /// Spotify's own up-next list for the track with URI `playing`.
     SpotifyUpNext {
@@ -394,6 +400,13 @@ impl PlayerController {
             PlayerInput::YoutubeAvailable(on) => self.youtube_available = on,
             PlayerInput::Restore(session) => self.restore(session),
             PlayerInput::AdoptSpotify { from, track } => self.adopt_spotify(&from, track, now, fx),
+            // Silenced at once: it would be heard until the old track has drained and the
+            // next one here replaces it. Not if that one has been loaded already.
+            PlayerInput::SpotifyStray { from } => {
+                if self.track.as_ref().and_then(|t| t.uri.as_deref()) == Some(from.as_str()) {
+                    fx.push(Effect::SpotifyPause);
+                }
+            }
             PlayerInput::SpotifyUpNext { playing, tracks } => {
                 self.spotify_up_next(playing.as_deref(), tracks, fx)
             }
@@ -952,19 +965,24 @@ impl PlayerController {
             .is_some_and(|rest| rest.iter().all(|t| self.spotify_tail.contains(&t.id)))
     }
 
+    /// Whether Spotify moving on by itself from the track with URI `from` should be followed:
+    /// it's the track playing here, and nothing of Mosaic's own comes after it.
+    pub fn follows_spotify(&self, from: &str) -> bool {
+        self.track.as_ref().and_then(|t| t.uri.as_deref()) == Some(from)
+            && !self.standalone_queue
+            && self.settings.repeat == Repeat::Off
+            && !self.sleep.is_end_of_track()
+            && (self.spotify_led() || self.next_playable(1).is_none())
+    }
+
     /// Spotify carried on into `track` (autoplay, or a skip from another device). With nothing
     /// else lined up here, follow it so the player shows what's audible; otherwise Mosaic's own
     /// next track takes over as usual.
     fn adopt_spotify(&mut self, from: &str, track: Track, now: Instant, fx: &mut Vec<Effect>) {
-        let current = self.track.as_ref().and_then(|t| t.uri.as_deref());
-        if self.standalone_queue || current != Some(from) || self.settings.repeat != Repeat::Off {
+        if !self.follows_spotify(from) {
             return;
         }
-        let led = self.spotify_led();
-        if !led && self.next_playable(1).is_some() {
-            return;
-        }
-        if led {
+        if self.spotify_led() {
             // What was copied from Spotify's old up-next list may be stale now.
             let after = self.queue.index as usize + 1;
             if self

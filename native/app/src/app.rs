@@ -918,6 +918,17 @@ impl App {
                         .discard(),
                     );
                 }
+                Effect::SpotifyPause => {
+                    let services = self.services.clone();
+                    tasks.push(
+                        Task::future(async move {
+                            if let Some(pb) = services.spotify_playback_current().await {
+                                pb.pause();
+                            }
+                        })
+                        .discard(),
+                    );
+                }
                 Effect::Toast(message) => self.toast(message),
                 Effect::RecordPlay(track) => {
                     self.store

@@ -644,6 +644,9 @@ impl App {
                 self.player_input(crate::player::PlayerInput::SpotifyUpNext { playing, tracks })
             }
             Msg::Moved { from, to } => {
+                if !self.player.follows_spotify(&from) {
+                    return self.player_input(crate::player::PlayerInput::SpotifyStray { from });
+                }
                 // Usually it's the head of Spotify's up-next list, already known.
                 let known = self
                     .ui

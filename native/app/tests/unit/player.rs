@@ -1199,6 +1199,35 @@ fn spotify_moving_on_is_ignored_when_mosaic_has_a_next_track() {
     assert_eq!(h.c.queue.list.len(), 2);
 }
 
+#[test]
+fn spotify_moving_on_is_paused_when_mosaic_wont_follow() {
+    let mut h = Harness::new();
+    h.send(PlayerInput::SpotifyAvailable(true));
+    let (a, b) = (spotify(1), spotify(3));
+    h.start(&a, &[a.clone(), b]);
+    assert!(!h.c.follows_spotify("spotify:track:1"));
+    let stray = || PlayerInput::SpotifyStray {
+        from: "spotify:track:1".into(),
+    };
+    let fx = h.send(stray());
+    assert!(fx.iter().any(|e| matches!(e, Effect::SpotifyPause)));
+    // Once the next track here is loading, a late report mustn't pause it.
+    h.ended();
+    let fx = h.send(stray());
+    assert!(!fx.iter().any(|e| matches!(e, Effect::SpotifyPause)));
+}
+
+#[test]
+fn spotify_moving_on_is_not_followed_past_an_end_of_track_sleep() {
+    let mut h = Harness::new();
+    h.send(PlayerInput::SpotifyAvailable(true));
+    let a = spotify(1);
+    h.start(&a, std::slice::from_ref(&a));
+    assert!(h.c.follows_spotify("spotify:track:1"));
+    h.send(PlayerInput::SetSleep(SleepRequest::EndOfTrack));
+    assert!(!h.c.follows_spotify("spotify:track:1"));
+}
+
 fn up_next(playing: &str, ids: &[u64]) -> PlayerInput {
     PlayerInput::SpotifyUpNext {
         playing: Some(playing.into()),
