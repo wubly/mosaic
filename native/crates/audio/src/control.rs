@@ -506,8 +506,13 @@ impl Control {
 
     fn callback_event(&mut self, event: CbEvent) {
         match event {
-            CbEvent::FadeDone { deck, then, .. } => {
+            CbEvent::FadeDone { deck, then, epoch } => {
                 let i = deck.index();
+                // The deck was loaded again while this was on its way: unloading it now would
+                // throw away the new track.
+                if then == AfterFade::Unload && self.decks[i].epoch != epoch {
+                    return;
+                }
                 let gen = self.decks[i].gen;
                 match then {
                     AfterFade::Nothing => {}
