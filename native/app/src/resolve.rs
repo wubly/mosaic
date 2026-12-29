@@ -118,7 +118,7 @@ fn spotify_load(
 
     let uri = track.uri.clone().ok_or("Could not play this track")?;
     let seeker = playback.clone();
-    let duration = (track.duration > 0).then(|| track.duration as f64 / 1000.0);
+    let duration = (track.duration > 0).then_some(track.duration as f64 / 1000.0);
     let (producer, handle) = mosaic_audio::push_pair(seek_to, duration, move |secs| {
         seeker.seek((secs.max(0.0) * 1000.0) as u32);
     });
