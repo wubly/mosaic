@@ -4173,7 +4173,7 @@ dependencies = [
 
 [[package]]
 name = "mosaic"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "ash",
@@ -4208,7 +4208,7 @@ dependencies = [
 
 [[package]]
 name = "mosaic-audio"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "cpal",
@@ -4230,7 +4230,7 @@ dependencies = [
 
 [[package]]
 name = "mosaic-core"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "chrono",
  "directories",
@@ -4246,7 +4246,7 @@ dependencies = [
 
 [[package]]
 name = "mosaic-platform"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "interprocess",
  "ksni",
@@ -4257,7 +4257,7 @@ dependencies = [
 
 [[package]]
 name = "mosaic-services"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4293,7 +4293,7 @@ dependencies = [
 
 [[package]]
 name = "mosaic-setup"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "iced",

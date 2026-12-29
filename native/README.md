@@ -46,7 +46,7 @@ cargo build --no-default-features # without librespot
 Bump `version` in `[workspace.package]` (`Cargo.toml`), commit, then push a matching tag:
 
 ```sh
-git tag v0.7.3 && git push origin v0.7.3
+git tag v0.7.4 && git push origin v0.7.4
 ```
 
 `.github/workflows/release.yml` builds the Linux AppImage, `.deb` and tarball (on Ubuntu 22.04 for glibc reach), the
