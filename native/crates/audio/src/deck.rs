@@ -38,8 +38,15 @@ pub enum DeckMsg {
 
 #[derive(Clone, Copy, Debug)]
 pub enum CbEvent {
-    FadeDone { deck: DeckId, then: AfterFade },
-    Ended { deck: DeckId, epoch: u32 },
+    FadeDone {
+        deck: DeckId,
+        then: AfterFade,
+        epoch: u32,
+    },
+    Ended {
+        deck: DeckId,
+        epoch: u32,
+    },
 }
 
 /// State both sides of a deck read and write without locking.
@@ -167,6 +174,7 @@ impl DeckPlayer {
         let _ = events.push(CbEvent::FadeDone {
             deck: self.id,
             then,
+            epoch: self.seen_epoch,
         });
     }
 
@@ -245,8 +253,10 @@ impl DeckPlayer {
         normalize: bool,
         events: &mut Producer<CbEvent>,
     ) {
-        self.drain_msgs(events);
+        // Epoch first: a load clears the running fade through `msgs`, so a fade that finishes
+        // below is never stamped with the epoch of a load it hasn't heard about.
         self.sync_epoch();
+        self.drain_msgs(events);
         if self.awaiting {
             self.resync();
             if self.awaiting {

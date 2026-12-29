@@ -386,3 +386,31 @@ fn rapid_seeks_resume_at_the_last_target() {
     let out = mono(&rig.render_secs(0.5));
     assert!((peak_freq(&out[4800..], 400.0, 900.0) - 880.0).abs() <= 2.0);
 }
+
+#[test]
+fn a_finished_fade_out_does_not_unload_the_next_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = write_wav(dir.path(), "a.wav", 48_000, &[(440.0, 4.0)], 0.5);
+    let b = write_wav(dir.path(), "b.wav", 48_000, &[(660.0, 4.0)], 0.5);
+    // The control thread may collect the finished fade before the load arrives, which is
+    // harmless; repeat so the other order comes up.
+    for _ in 0..5 {
+        let mut rig = Rig::new();
+        rig.load(DeckId::A, &a, 0.0, true, 0);
+        rig.wait_for("playing", |e| matches!(e, Event::Playing { .. }));
+        rig.engine.send(Command::Fade {
+            deck: DeckId::A,
+            to: 0.0,
+            ms: 10,
+            curve: Curve::Out,
+            then: AfterFade::Unload,
+        });
+        rig.engine.sync();
+        // Not `render_secs`: it syncs, which would let the fade be collected first.
+        rig.renderer.render(&mut [0.0; 1920]);
+        rig.load(DeckId::A, &b, 0.0, true, 0);
+        rig.wait_for("the new track", |e| matches!(e, Event::Playing { .. }));
+        let out = mono(&rig.render_secs(0.5));
+        assert!(rms(&out[4800..]) > 0.1, "the new track was unloaded");
+    }
+}

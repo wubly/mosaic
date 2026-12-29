@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, bail, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use rtrb::Producer;
 
 use crate::deck::{CbEvent, DeckPlayer};
@@ -201,6 +201,16 @@ pub fn open_device(mixer: &Arc<Mutex<Mixer>>, failed: &Arc<AtomicBool>) -> Resul
     })
 }
 
+/// Whether a stream error means the stream has to be rebuilt. The others are reported by a
+/// stream that carries on: ALSA recovers from an underrun by itself, so reopening for one
+/// turns a tiny glitch into half a second of silence.
+fn needs_reopen(kind: ErrorKind) -> bool {
+    !matches!(
+        kind,
+        ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
+    )
+}
+
 fn build<T>(
     device: &cpal::Device,
     config: StreamConfig,
@@ -238,9 +248,17 @@ where
                     }
                 }
             },
-            move |_err| failed.store(true, Ordering::Relaxed),
+            move |err| {
+                if needs_reopen(err.kind()) {
+                    failed.store(true, Ordering::Relaxed);
+                }
+            },
             None,
         )
         .map_err(|e| anyhow!("Could not open audio output: {e}"))?;
     Ok(stream)
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/output.rs"]
+mod tests;
