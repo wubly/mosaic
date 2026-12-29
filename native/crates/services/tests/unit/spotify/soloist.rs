@@ -89,6 +89,36 @@ fn going_idle_finishes_and_a_start_position_is_applied_once_playing() {
 }
 
 #[test]
+fn a_refused_start_seek_is_retried_until_the_position_is_reached() {
+    let refused = json!({ "type": "error", "message": "seek failed: seek_to_restricted" });
+    let mut t = Tracker::default();
+    let gen = t.begin("spotify:track:a", 30_000, target(Arc::default()));
+    t.on_event(&playing("spotify:track:a"));
+    assert_eq!(t.on_event(&refused), Action::RetrySeek(30_000));
+    assert!(!t.may_feed(gen), "still at the start of the track");
+    t.on_event(&json!({ "type": "position_sync", "position_ms": 30_000 }));
+    assert!(t.may_feed(gen));
+    assert_eq!(
+        t.on_event(&refused),
+        Action::None,
+        "a later seek is not ours"
+    );
+}
+
+#[test]
+fn a_start_seek_refused_for_good_leaves_the_feed_following_soloist() {
+    let refused = json!({ "type": "error", "message": "seek failed: seek_to_restricted" });
+    let mut t = Tracker::default();
+    let gen = t.begin("spotify:track:a", 30_000, target(Arc::default()));
+    t.on_event(&playing("spotify:track:a"));
+    for _ in 0..SEEK_RETRIES {
+        assert_eq!(t.on_event(&refused), Action::RetrySeek(30_000));
+    }
+    assert_eq!(t.on_event(&refused), Action::None);
+    assert!(t.may_feed(gen));
+}
+
+#[test]
 fn pausing_does_not_finish_and_stops_the_feed() {
     let mut t = Tracker::default();
     let gen = t.begin("spotify:track:a", 0, target(Arc::default()));

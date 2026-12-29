@@ -55,6 +55,9 @@ const RESTORE_TIMEOUT: Duration = Duration::from_secs(25);
 /// How long an unpaired Soloist gets to say otherwise.
 const PAIRED_WAIT: Duration = Duration::from_secs(3);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
+/// A refused start seek is sent again this often, this many times (8 s in all).
+const SEEK_RETRY_WAIT: Duration = Duration::from_millis(250);
+const SEEK_RETRIES: u8 = 32;
 /// Interleaved stereo f32 at the push source's 44.1 kHz: about 46 ms per chunk.
 const CHUNK_FRAMES: usize = 2048;
 const RATE: f64 = 44_100.0;
@@ -196,6 +199,8 @@ enum Action {
     None,
     /// The loaded track started: apply the requested start position.
     Seek(u32),
+    /// Soloist refused that seek; send it again shortly.
+    RetrySeek(u32),
     /// The loaded track ended (or Soloist moved on): finish the source and stop autoplay.
     Finish,
     /// Our track already finished and Soloist has since started another one by itself.
@@ -353,6 +358,9 @@ struct Tracker {
     target: Option<Target>,
     started: bool,
     start_ms: u32,
+    /// The start position still to be reached, and how many refusals are left to retry. Soloist
+    /// refuses to seek (`seek_to_restricted`) a track that has only just started.
+    start_seek: Option<(u32, u8)>,
     /// Where the silent feed is, in track seconds.
     fed: f64,
     /// The volume Mosaic last set (0..=100).
@@ -384,6 +392,7 @@ impl Default for Tracker {
             target: None,
             started: false,
             start_ms: 0,
+            start_seek: None,
             fed: 0.0,
             volume: None,
             queue: Vec::new(),
@@ -456,7 +465,7 @@ impl Tracker {
                 }
                 self.is_active = ev["is_active"].as_bool().unwrap_or(self.is_active);
                 if let Some(a) = event_position(ev) {
-                    self.anchor = a;
+                    self.sync(a);
                 }
             }
             "track_changed" => {
@@ -480,7 +489,7 @@ impl Tracker {
             }
             "position_sync" => {
                 if let Some(a) = event_position(ev) {
-                    self.anchor = a;
+                    self.sync(a);
                 }
             }
             "error" => {
@@ -489,11 +498,42 @@ impl Tracker {
                     return Action::Fail(format!("Spotify Soloist: {message}"));
                 }
                 tracing::warn!("soloist: {message}");
+                if message.starts_with("seek failed") {
+                    return self.seek_refused();
+                }
                 return Action::None;
             }
             _ => return Action::None,
         }
         self.check_track()
+    }
+
+    /// Takes a position Soloist reported.
+    fn sync(&mut self, anchor: Anchor) {
+        self.anchor = anchor;
+        if self
+            .start_seek
+            .is_some_and(|(ms, _)| anchor.secs + 1.0 >= f64::from(ms) / 1000.0)
+        {
+            self.start_seek = None;
+        }
+    }
+
+    /// Retries a refused start seek. Out of retries, the feed follows Soloist from where it is,
+    /// so the deck doesn't sit loading until the track gets to the wanted position.
+    fn seek_refused(&mut self) -> Action {
+        match self.start_seek {
+            Some((ms, left)) if left > 0 => {
+                self.start_seek = Some((ms, left - 1));
+                Action::RetrySeek(ms)
+            }
+            Some(_) => {
+                self.start_seek = None;
+                self.fed = self.position();
+                Action::None
+            }
+            None => Action::None,
+        }
     }
 
     fn check_track(&mut self) -> Action {
@@ -510,6 +550,7 @@ impl Tracker {
             if ours && self.playing() {
                 self.started = true;
                 if self.start_ms > 0 {
+                    self.start_seek = Some((self.start_ms, SEEK_RETRIES));
                     return Action::Seek(self.start_ms);
                 }
             }
@@ -531,6 +572,7 @@ impl Tracker {
         let adopted = self.uri.as_deref() == Some(uri) && self.playing() && start_ms == 0;
         self.started = adopted;
         self.start_ms = start_ms;
+        self.start_seek = None;
         self.fed = if adopted {
             self.position()
         } else {
@@ -565,6 +607,7 @@ impl Tracker {
         self.gen += 1;
         self.want = None;
         self.started = false;
+        self.start_seek = None;
         self.target.take()
     }
 
@@ -752,6 +795,7 @@ impl Soloist {
 
     pub fn seek(&self, position_ms: u32) {
         self.with(|t| {
+            t.start_seek = None;
             t.fed = f64::from(position_ms) / 1000.0;
             t.anchor = Anchor {
                 secs: t.fed,
@@ -759,6 +803,10 @@ impl Soloist {
                 speed: t.anchor.speed,
             };
         });
+        self.send_seek(position_ms);
+    }
+
+    fn send_seek(&self, position_ms: u32) {
         let mut seek = command("seek");
         seek["position_ms"] = json!(position_ms);
         self.send(seek);
@@ -784,10 +832,19 @@ impl Soloist {
         };
         match action {
             Action::None => {}
-            Action::Seek(ms) => {
-                let mut seek = command("seek");
-                seek["position_ms"] = json!(ms);
-                self.send(seek);
+            Action::Seek(ms) => self.send_seek(ms),
+            Action::RetrySeek(ms) => {
+                let Some(gen) = self.with(|t| t.gen) else {
+                    return;
+                };
+                let me = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(SEEK_RETRY_WAIT).await;
+                    // Not if another load or seek has taken over meanwhile.
+                    if me.with(|t| t.gen == gen && t.start_seek.is_some()) == Some(true) {
+                        me.send_seek(ms);
+                    }
+                });
             }
             Action::Follow => {
                 let follow = self
