@@ -2,7 +2,8 @@
 //! service's search bar always at the top. Typing shows that service's results in place of
 //! the page; clearing the search brings the page back.
 
-use iced::widget::{button, column, container, row, text};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, row};
 use iced::{Alignment, Element, Length, Task};
 
 use super::discover::{Mode, SearchService};
@@ -169,18 +170,22 @@ impl App {
     fn tab_bar(&self, view: View, p: Palette) -> Element<'_, Message> {
         let current = (!self.searching(view)).then(|| self.platform_tab(view));
         let chips = row(tabs(view).iter().map(|(tab, label)| {
-            button(container(text(*label).size(14)).center_y(Length::Fill))
-                .height(34)
-                .padding([0, 16])
-                .style(styles::chip(p, Some(*tab) == current))
-                .on_press(Message::PlatformTab(view, *tab))
-                .into()
+            button(
+                container(text(*label).size(crate::theme::sizes::px(14.0))).center_y(Length::Fill),
+            )
+            .height(34)
+            .padding([0, 16])
+            .style(styles::chip(p, Some(*tab) == current))
+            .on_press(Message::PlatformTab(view, *tab))
+            .into()
         }))
         .spacing(6)
         .align_y(Alignment::Center);
         // A service without tabs shows its name there instead.
         let left: Element<'_, Message> = if tabs(view).is_empty() {
-            text(view.label()).size(26).into()
+            text(view.label())
+                .size(crate::theme::sizes::px(26.0))
+                .into()
         } else {
             chips.into()
         };

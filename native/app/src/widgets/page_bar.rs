@@ -13,6 +13,8 @@ use iced::advanced::{overlay, Clipboard, Renderer as _, Shell};
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::{border, mouse, Color, Element, Event, Length, Rectangle, Size, Theme, Vector};
 
+use crate::theme::controls::Scrollbar;
+
 /// The id a page's main vertical scrollable carries so the bar can find it.
 pub const PAGE_SCROLL: &str = "page-scroll";
 
@@ -29,15 +31,18 @@ const MIN_THUMB: f32 = 36.0;
 pub struct PageBar<'a, Message> {
     content: Element<'a, Message>,
     color: Color,
+    look: Scrollbar,
 }
 
 pub fn page_bar<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     color: Color,
+    look: Scrollbar,
 ) -> Element<'a, Message> {
     Element::new(PageBar {
         content: content.into(),
         color,
+        look,
     })
 }
 
@@ -218,7 +223,9 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageBar<'_, Message> {
             return;
         };
         let active = state.hovered || state.grab.is_some();
-        let width = if active { WIDE } else { THIN };
+        // A theme's width is for the grabbed thumb's neighbourhood: 10 is the default.
+        let zoom = self.look.width.map_or(1.0, |w| w.clamp(0.0, 24.0) / 10.0);
+        let width = zoom * if active { WIDE } else { THIN };
         let alpha = if state.grab.is_some() {
             0.5
         } else if state.hovered {
@@ -237,13 +244,13 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageBar<'_, Message> {
             r.fill_quad(
                 Quad {
                     bounds: rect,
-                    border: border::rounded(width / 2.0),
+                    border: border::rounded(self.look.radius.unwrap_or(width / 2.0)),
                     ..Quad::default()
                 },
-                Color {
+                self.look.color.unwrap_or(Color {
                     a: self.color.a * alpha,
                     ..self.color
-                },
+                }),
             );
         });
     }

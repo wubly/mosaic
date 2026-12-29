@@ -1,6 +1,7 @@
 //! Port of `TunePopover.js` and `tune/*`.
 
-use iced::widget::{button, column, container, mouse_area, row, stack, text, Space};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, mouse_area, row, stack, Space};
 use iced::{Alignment, Element, Length};
 use mosaic_core::model::Settings;
 
@@ -86,7 +87,7 @@ fn chip<'a>(label: String, on: bool, p: Palette, msg: Message) -> Element<'a, Me
         content = content.push(icon(Icon::Check, 16.0));
     }
     let content = content
-        .push(text(label).size(13))
+        .push(text(label).size(crate::theme::sizes::px(13.0)))
         .spacing(6)
         .align_y(Alignment::Center);
     let bg = if on {
@@ -109,7 +110,7 @@ fn chip<'a>(label: String, on: bool, p: Palette, msg: Message) -> Element<'a, Me
             button::Style {
                 background: Some(c.into()),
                 text_color: fg,
-                border: iced::border::rounded(8),
+                border: p.look.rounded(8.0),
                 ..button::Style::default()
             }
         })
@@ -137,13 +138,13 @@ impl App {
         let s = self.settings();
         let header = row![
             column![
-                text("Equalizer").size(16),
+                text("Equalizer").size(crate::theme::sizes::px(16.0)),
                 text(if s.eq_on {
                     s.eq_preset.clone()
                 } else {
                     "Off".into()
                 })
-                .size(13)
+                .size(crate::theme::sizes::px(13.0))
                 .style(styles::muted(p)),
             ],
             Space::new().width(Length::Fill),
@@ -152,11 +153,11 @@ impl App {
         .align_y(Alignment::Center);
 
         let scale = column![
-            text("+12").size(11),
+            text("+12").size(crate::theme::sizes::px(11.0)),
             Space::new().height(Length::Fill),
-            text("0").size(11),
+            text("0").size(crate::theme::sizes::px(11.0)),
             Space::new().height(Length::Fill),
-            text("−12").size(11),
+            text("−12").size(crate::theme::sizes::px(11.0)),
         ]
         .width(26)
         .height(132)
@@ -165,7 +166,9 @@ impl App {
         for (i, gain) in s.eq_gains.iter().enumerate() {
             gains = gains.push(
                 column![
-                    text(gain_label(*gain)).size(12).style(styles::muted(p)),
+                    text(gain_label(*gain))
+                        .size(crate::theme::sizes::px(12.0))
+                        .style(styles::muted(p)),
                     gain_slider(
                         *gain as f32,
                         s.eq_on,
@@ -173,7 +176,9 @@ impl App {
                         move |v| Message::Tune(Msg::EqGain(i, v)),
                         Message::Tune(Msg::EqGain(i, 0.0)),
                     ),
-                    text(BANDS[i]).size(12).style(styles::muted(p)),
+                    text(BANDS[i])
+                        .size(crate::theme::sizes::px(12.0))
+                        .style(styles::muted(p)),
                 ]
                 .spacing(8)
                 .align_x(Alignment::Center)
@@ -186,7 +191,7 @@ impl App {
                     crate::theme::alpha(p.surface_container, if s.eq_on { 1.0 } else { 0.5 })
                         .into(),
                 ),
-                border: iced::border::rounded(20),
+                border: p.look.rounded(20.0),
                 ..container::Style::default()
             }
         });
@@ -210,9 +215,13 @@ impl App {
     fn speed_pane(&self, p: Palette) -> Element<'_, Message> {
         let speed = self.settings().speed;
         column![
-            container(text(speed_label(speed)).size(44).color(p.primary))
-                .center_x(Length::Fill)
-                .padding([12, 0]),
+            container(
+                text(speed_label(speed))
+                    .size(crate::theme::sizes::px(44.0))
+                    .color(p.primary)
+            )
+            .center_x(Length::Fill)
+            .padding([12, 0]),
             chips(
                 SPEEDS
                     .iter()
@@ -225,7 +234,7 @@ impl App {
                     .collect()
             ),
             text("Pitch is preserved, so vocals keep their natural sound.")
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .style(styles::muted(p)),
         ]
         .spacing(16)
@@ -266,12 +275,16 @@ impl App {
             ));
         }
         column![
-            container(text(label).size(44).color(p.primary))
-                .center_x(Length::Fill)
-                .padding([12, 0]),
+            container(
+                text(label)
+                    .size(crate::theme::sizes::px(44.0))
+                    .color(p.primary)
+            )
+            .center_x(Length::Fill)
+            .padding([12, 0]),
             chips(items),
             text("Music fades out gently, then pauses.")
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .style(styles::muted(p)),
         ]
         .spacing(16)
@@ -290,7 +303,7 @@ impl App {
             let on = t == tab;
             let color = if on { p.primary } else { p.on_surface_variant };
             let label = column![
-                text(label).size(14).color(color),
+                text(label).size(crate::theme::sizes::px(14.0)).color(color),
                 container(Space::new().height(3))
                     .width(Length::Fill)
                     .style(styles::fill(
@@ -299,7 +312,7 @@ impl App {
                         } else {
                             iced::Color::TRANSPARENT
                         },
-                        2.0
+                        p.look.radius * 2.0
                     )),
             ]
             .spacing(10)
@@ -352,17 +365,13 @@ impl App {
         .max_height(560.0 * ease_out(t))
         .clip(true)
         .style(styles::popup(p, 28.0));
-        let bar = self.settings().bar_height as f32;
-        let placed = container(mouse_area(popover).on_press(Message::Tune(Msg::Tab(tab))))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(iced::alignment::Horizontal::Right)
-            .align_y(iced::alignment::Vertical::Bottom)
-            .padding(iced::Padding {
-                right: 244.0,
-                bottom: bar + 16.0 + 18.0 - 16.0 * (1.0 - t),
-                ..iced::Padding::ZERO
-            });
+        let placed = self.by_bar(
+            mouse_area(popover)
+                .on_press(Message::Tune(Msg::Tab(tab)))
+                .into(),
+            244.0,
+            t,
+        );
         stack![
             mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
                 .on_press(Message::Tune(Msg::Close)),

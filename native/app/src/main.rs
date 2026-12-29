@@ -145,7 +145,9 @@ fn main() -> anyhow::Result<()> {
         .font(include_bytes!("../../assets/fonts/RobotoFlex.ttf").as_slice())
         .font(include_bytes!("../../assets/fonts/MosaicSymbols-filled.ttf").as_slice())
         .font(include_bytes!("../../assets/fonts/MosaicSymbols-outlined.ttf").as_slice())
-        .default_font(iced::Font::with_name("Roboto Flex"))
+        // The sans-serif family is Roboto Flex unless a theme picks another (`theme::fonts`).
+        .default_font(iced::Font::DEFAULT)
+        .scale_factor(App::scale_factor)
         .title(App::title)
         .theme(App::theme)
         .style(App::style)

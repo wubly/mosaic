@@ -21,7 +21,8 @@ fn color(rgb: Rgb) -> Color {
 }
 
 /// Port of `applyScheme`: Material You's dark scheme for `seed` (the tones come straight from
-/// the JS). Always dark: a light scheme off bright artwork turned the whole window white.
+/// the JS). Artwork alone is always dark: a light scheme off bright artwork turned the whole
+/// window white. Only a theme that asks for it gets [`light_palette_from_seed`].
 #[allow(deprecated)] // `CorePalette` is what `themeFromSourceColor` builds on
 pub fn palette_from_seed(seed: Rgb) -> Palette {
     let p = CorePalette::of(seed);
@@ -40,6 +41,30 @@ pub fn palette_from_seed(seed: Rgb) -> Palette {
         outline: color(p.neutral_variant.tone(60)),
         outline_variant: color(p.neutral_variant.tone(30)),
         ..base
+    }
+}
+
+/// Material You's light scheme for `seed`, for themes with `mode = "light"`.
+#[allow(deprecated)]
+pub fn light_palette_from_seed(seed: Rgb) -> Palette {
+    let p = CorePalette::of(seed);
+    Palette {
+        primary: color(p.primary.tone(40)),
+        on_primary: color(p.primary.tone(100)),
+        primary_container: color(p.primary.tone(90)),
+        on_primary_container: color(p.primary.tone(10)),
+        surface: color(p.neutral.tone(98)),
+        on_surface: color(p.neutral.tone(10)),
+        on_surface_variant: color(p.neutral_variant.tone(30)),
+        surface_container: color(p.neutral.tone(94)),
+        surface_container_high: color(p.neutral.tone(92)),
+        surface_container_highest: color(p.neutral.tone(90)),
+        outline: color(p.neutral_variant.tone(50)),
+        outline_variant: color(p.neutral_variant.tone(80)),
+        error: color(p.error.tone(40)),
+        error_container: color(p.error.tone(90)),
+        on_error_container: color(p.error.tone(10)),
+        ..Palette::default()
     }
 }
 
@@ -69,7 +94,8 @@ pub struct DynamicTheme {
     from: Palette,
     to: Palette,
     started: Instant,
-    cache: HashMap<String, Palette>,
+    /// Seed colour per artwork, so a theme can be applied to it without decoding it again.
+    cache: HashMap<String, Rgb>,
     animating: bool,
     pub current: Palette,
 }
@@ -89,12 +115,12 @@ impl Default for DynamicTheme {
 }
 
 impl DynamicTheme {
-    pub fn cached(&self, key: &str) -> Option<Palette> {
+    pub fn cached(&self, key: &str) -> Option<Rgb> {
         self.cache.get(key).copied()
     }
 
-    pub fn remember(&mut self, key: String, palette: Palette) {
-        self.cache.insert(key, palette);
+    pub fn remember(&mut self, key: String, seed: Rgb) {
+        self.cache.insert(key, seed);
     }
 
     pub fn transition_to(&mut self, target: Palette, now: Instant) {

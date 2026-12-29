@@ -1,7 +1,8 @@
 //! The YouTube section: liked videos and playlists of the connected Google account. Searching
 //! lives in Discover, and playing a video needs no account (see `services::youtube::innertube`).
 
-use iced::widget::{column, container, image, opaque, row, text, Space};
+use crate::theme::text::text;
+use iced::widget::{column, container, image, opaque, row, Space};
 use iced::{Alignment, Element, Length, Task};
 use mosaic_core::model::Track;
 use mosaic_services::youtube::api::{Library, PlaylistCard};
@@ -541,15 +542,15 @@ impl App {
             .width(Length::Fill)
             .height(height)
             .clip(true)
-            .style(styles::fill(iced::Color::BLACK, 12.0));
+            .style(styles::fill(iced::Color::BLACK, p.look.radius * 12.0));
         let footer = row![
             column![
                 text(v.track.title.clone())
-                    .size(13)
+                    .size(crate::theme::sizes::px(13.0))
                     .color(p.on_surface)
                     .wrapping(text::Wrapping::None),
                 text(v.track.artist.clone())
-                    .size(12)
+                    .size(crate::theme::sizes::px(12.0))
                     .color(p.on_surface_variant)
                     .wrapping(text::Wrapping::None),
             ]
@@ -575,7 +576,12 @@ impl App {
             .width(width + 16.0)
             .style(styles::popup(p, 16.0));
         // Clear the player bar and its margins.
-        let bar = self.settings().bar_height as f32;
+        let l = self.themes.layout();
+        let bottom = if l.player == crate::theme::look::Side::Top {
+            l.margin + 12.0
+        } else {
+            self.settings().bar_height as f32 + l.margin + 28.0
+        };
         Some(
             container(opaque(card))
                 .width(Length::Fill)
@@ -584,8 +590,8 @@ impl App {
                 .align_y(Alignment::End)
                 .padding(iced::Padding {
                     top: 0.0,
-                    right: 28.0,
-                    bottom: bar + 44.0,
+                    right: l.margin + 12.0,
+                    bottom,
                     left: 0.0,
                 })
                 .into(),
@@ -650,13 +656,16 @@ impl App {
     fn youtube_home_view<'a>(&'a self, p: Palette) -> Element<'a, Message> {
         let s = &self.ui.youtube;
         let h3 = |t: &str| {
-            container(text(t.to_string()).size(16).color(p.on_surface_variant)).padding(
-                iced::Padding {
-                    top: 32.0,
-                    bottom: 16.0,
-                    ..iced::Padding::ZERO
-                },
+            container(
+                text(t.to_string())
+                    .size(crate::theme::sizes::px(16.0))
+                    .color(p.on_surface_variant),
             )
+            .padding(iced::Padding {
+                top: 32.0,
+                bottom: 16.0,
+                ..iced::Padding::ZERO
+            })
         };
         let name = s.account.as_ref().map(|a| a.name.clone());
         let mut body = column![self.page_header("YouTube Music".into(), name, Vec::new(), p)];
@@ -671,7 +680,7 @@ impl App {
             }
             Some(Err(e)) => {
                 body = body.push(Space::new().height(16)).push(
-                    container(text(e.clone()).size(14))
+                    container(text(e.clone()).size(crate::theme::sizes::px(14.0)))
                         .padding([12, 16])
                         .width(Length::Fill)
                         .style(styles::error_box(p)),
@@ -873,8 +882,10 @@ impl App {
         container(
             row![
                 column![
-                    text(title).size(16),
-                    text(hint).size(13).color(p.on_surface_variant)
+                    text(title).size(crate::theme::sizes::px(16.0)),
+                    text(hint)
+                        .size(crate::theme::sizes::px(13.0))
+                        .color(p.on_surface_variant)
                 ]
                 .spacing(2)
                 .width(Length::Fill),
@@ -893,16 +904,19 @@ impl App {
             return self.youtube_home_view(p);
         }
         let h3 = |t: &str| {
-            container(text(t.to_string()).size(16).color(p.on_surface_variant)).padding(
-                iced::Padding {
-                    top: 32.0,
-                    bottom: 16.0,
-                    ..iced::Padding::ZERO
-                },
+            container(
+                text(t.to_string())
+                    .size(crate::theme::sizes::px(16.0))
+                    .color(p.on_surface_variant),
             )
+            .padding(iced::Padding {
+                top: 32.0,
+                bottom: 16.0,
+                ..iced::Padding::ZERO
+            })
         };
         let error = |e: &str| {
-            container(text(e.to_string()).size(14))
+            container(text(e.to_string()).size(crate::theme::sizes::px(14.0)))
                 .padding([12, 16])
                 .width(Length::Fill)
                 .style(styles::error_box(p))
@@ -929,7 +943,7 @@ impl App {
                                 songs(tracks.len() as u64),
                                 total_length(tracks)
                             ))
-                            .size(14)
+                            .size(crate::theme::sizes::px(14.0))
                             .color(p.on_surface_variant),
                         )
                         .push(Space::new().height(12))

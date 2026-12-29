@@ -2,7 +2,8 @@
 //! and one page layout for opening any of them. Spotify cards lead to the Spotify section's
 //! own pages (they can be followed and saved there); every other service opens here.
 
-use iced::widget::{column, container, row, text, Space};
+use crate::theme::text::text;
+use iced::widget::{column, container, row, Space};
 use iced::{Alignment, Element, Length, Task};
 use mosaic_core::model::{Source, Track};
 use mosaic_services::catalog::{Card, CardKind, Collection};
@@ -307,13 +308,16 @@ impl App {
     /// The page of an opened artist, album or playlist.
     pub(crate) fn catalog_view<'a>(&'a self, page: &'a Page, p: Palette) -> Element<'a, Message> {
         let h3 = |t: &str| {
-            container(text(t.to_string()).size(16).color(p.on_surface_variant)).padding(
-                iced::Padding {
-                    top: 32.0,
-                    bottom: 16.0,
-                    ..iced::Padding::ZERO
-                },
+            container(
+                text(t.to_string())
+                    .size(crate::theme::sizes::px(16.0))
+                    .color(p.on_surface_variant),
             )
+            .padding(iced::Padding {
+                top: 32.0,
+                bottom: 16.0,
+                ..iced::Padding::ZERO
+            })
         };
         let card = match &page.data {
             Some(Ok(c)) => &c.card,
@@ -330,15 +334,17 @@ impl App {
             service_name(&card.source)
         );
         let mut info = column![
-            text(eyebrow).size(14).color(p.on_surface_variant),
-            text(card.title.clone()).size(32),
+            text(eyebrow)
+                .size(crate::theme::sizes::px(14.0))
+                .color(p.on_surface_variant),
+            text(card.title.clone()).size(crate::theme::sizes::px(32.0)),
         ]
         .spacing(4)
         .width(Length::Fill);
         if !card.subtitle.is_empty() && card.kind != CardKind::Artist {
             info = info.push(
                 text(card.subtitle.clone())
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .color(p.on_surface_variant),
             );
         }
@@ -351,7 +357,7 @@ impl App {
                             songs(c.tracks.len() as u64),
                             total_length(&c.tracks)
                         ))
-                        .size(14)
+                        .size(crate::theme::sizes::px(14.0))
                         .color(p.on_surface_variant),
                     );
                 }
@@ -410,7 +416,7 @@ impl App {
             }
             Some(Err(e)) => {
                 body = body.push(Space::new().height(24)).push(
-                    container(text(e.clone()).size(14))
+                    container(text(e.clone()).size(crate::theme::sizes::px(14.0)))
                         .padding([12, 16])
                         .width(Length::Fill)
                         .style(styles::error_box(p)),

@@ -1,6 +1,7 @@
 //! Port of `Queue.js`.
 
-use iced::widget::{column, container, text};
+use crate::theme::text::text;
+use iced::widget::{column, container};
 use iced::{Element, Task};
 
 use super::common::{empty_state, icon_button, page, tonal_button};
@@ -81,7 +82,7 @@ impl App {
         if begin > 0 {
             body = body.push(
                 text(format!("{begin} earlier tracks not shown"))
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .color(p.on_surface_variant),
             );
         }
@@ -111,8 +112,12 @@ impl App {
                 rows = rows.push(
                     container(
                         column![
-                            text(title).size(16).color(p.on_surface),
-                            text(sub).size(12).color(p.on_surface_variant),
+                            text(title)
+                                .size(crate::theme::sizes::px(16.0))
+                                .color(p.on_surface),
+                            text(sub)
+                                .size(crate::theme::sizes::px(12.0))
+                                .color(p.on_surface_variant),
                         ]
                         .spacing(2),
                     )
@@ -154,7 +159,7 @@ impl App {
         if after > 0 {
             body = body.push(
                 text(format!("{after} more tracks after these"))
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .color(p.on_surface_variant),
             );
         }
@@ -167,10 +172,10 @@ impl App {
                     container(
                         column![
                             text("Up next on Spotify")
-                                .size(16)
+                                .size(crate::theme::sizes::px(16.0))
                                 .color(p.on_surface_variant),
                             text("What Spotify plays when your queue here runs out")
-                                .size(12)
+                                .size(crate::theme::sizes::px(12.0))
                                 .color(p.on_surface_variant),
                         ]
                         .spacing(2),

@@ -1,7 +1,8 @@
 //! Port of `CommandPalette.js` and `paletteActions.js`.
 
+use crate::theme::text::text;
 use iced::widget::{
-    button, column, container, mouse_area, row, scrollable, stack, text, text_input, Space,
+    button, column, container, mouse_area, row, scrollable, stack, text_input, Space,
 };
 use iced::{Alignment, Element, Length, Task};
 use mosaic_core::model::Track;
@@ -290,7 +291,7 @@ impl App {
             .id(INPUT_ID)
             .on_input(|q| Message::Palette(Msg::Query(q)))
             .on_submit(Message::Palette(Msg::Submit))
-            .size(17)
+            .size(crate::theme::sizes::px(17.0))
             .padding(0)
             .style(move |_, _| iced::widget::text_input::Style {
                 background: iced::Color::TRANSPARENT.into(),
@@ -304,7 +305,7 @@ impl App {
             row![
                 icon(Icon::Search, 22.0).color(p.on_surface_variant),
                 input,
-                container(text("Esc").size(12))
+                container(text("Esc").size(crate::theme::sizes::px(12.0)))
                     .padding([1, 7])
                     .style(styles::kbd(p)),
             ]
@@ -334,7 +335,7 @@ impl App {
             let mut line = row![
                 icon(glyph, 20.0).color(fg),
                 text(label)
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .color(fg)
                     .width(Length::Fill)
                     .wrapping(text::Wrapping::None)
@@ -345,7 +346,7 @@ impl App {
                 line = line.push(
                     container(
                         text(h)
-                            .size(12)
+                            .size(crate::theme::sizes::px(12.0))
                             .color(crate::theme::alpha(fg, 0.7))
                             .wrapping(text::Wrapping::None),
                     )
@@ -362,7 +363,7 @@ impl App {
                         .style(move |_, _| button::Style {
                             background: on.then(|| p.primary_container.into()),
                             text_color: fg,
-                            border: iced::border::rounded(14),
+                            border: p.look.rounded(14.0),
                             ..button::Style::default()
                         })
                         .on_press(Message::Palette(Msg::Run(i))),
@@ -381,7 +382,9 @@ impl App {
             head,
             divider,
             crate::widgets::smooth::smooth(
-                scrollable(container(list).padding(8)).height(Length::Shrink)
+                scrollable(container(list).padding(8))
+                    .direction(p.look.controls.scrollbar.direction())
+                    .height(Length::Shrink)
             )
         ])
         .width(620)

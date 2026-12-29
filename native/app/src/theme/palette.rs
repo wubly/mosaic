@@ -1,5 +1,7 @@
 use iced::Color;
 
+use super::look::Look;
+
 /// The `--md-*` custom properties from `globals.css` `:root`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -18,6 +20,10 @@ pub struct Palette {
     pub error: Color,
     pub error_container: Color,
     pub on_error_container: Color,
+    /// How opaque the glass panel over the artwork backdrop is (`.glass`).
+    pub panel_opacity: f32,
+    /// Shapes: corners, outlines and shadows.
+    pub look: Look,
 }
 
 const fn hex(v: u32) -> Color {
@@ -47,6 +53,8 @@ impl Default for Palette {
             error: hex(0xf2b8b5),
             error_container: hex(0x8c1d18),
             on_error_container: hex(0xf9dedc),
+            panel_opacity: 0.58,
+            look: Look::default(),
         }
     }
 }
@@ -116,10 +124,11 @@ impl Palette {
             ),
             outline: f(self.outline, to.outline),
             outline_variant: f(self.outline_variant, to.outline_variant),
-            // Error colors don't follow the artwork.
-            error: self.error,
-            error_container: self.error_container,
-            on_error_container: self.on_error_container,
+            error: f(self.error, to.error),
+            error_container: f(self.error_container, to.error_container),
+            on_error_container: f(self.on_error_container, to.on_error_container),
+            panel_opacity: self.panel_opacity + (to.panel_opacity - self.panel_opacity) * t,
+            look: to.look,
         }
     }
 

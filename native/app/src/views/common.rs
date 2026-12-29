@@ -1,21 +1,22 @@
 //! Shared page chrome: header, empty state, tabs, play/shuffle buttons and the virtual list.
 
-use iced::widget::{button, column, container, row, scrollable, stack, text, Space};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, row, scrollable, stack, Space};
 use iced::{Alignment, Element, Length};
 
 use crate::app::{App, Message};
+use crate::theme::sizes::row_h;
 use crate::theme::{alpha, styles, Palette};
 use crate::widgets::icon::{icon, Icon};
 use crate::widgets::logo;
 
-pub const ROW_H: f32 = 54.0;
 const OVERSCAN: usize = 8;
 
 /// Rows `start..end` to render for a list whose top is `list_top` px down the scrolled content.
 pub fn visible_range(total: usize, scroll_y: f32, view_h: f32, list_top: f32) -> (usize, usize) {
     let past = (scroll_y - list_top).max(0.0);
-    let start = ((past / ROW_H).floor() as usize).saturating_sub(OVERSCAN);
-    let end = (((past + view_h) / ROW_H).ceil() as usize + OVERSCAN).min(total);
+    let start = ((past / row_h()).floor() as usize).saturating_sub(OVERSCAN);
+    let end = (((past + view_h) / row_h()).ceil() as usize + OVERSCAN).min(total);
     (start.min(end), end)
 }
 
@@ -27,9 +28,12 @@ pub fn primary_button<'a>(
 ) -> Element<'a, Message> {
     button(
         container(
-            row![icon(glyph, 20.0), text(label.to_string()).size(14)]
-                .spacing(8)
-                .align_y(Alignment::Center),
+            row![
+                icon(glyph, 20.0),
+                text(label.to_string()).size(crate::theme::sizes::px(14.0))
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         )
         .center_y(Length::Fill),
     )
@@ -48,9 +52,12 @@ pub fn tonal_button<'a>(
 ) -> Element<'a, Message> {
     button(
         container(
-            row![icon(glyph, 20.0), text(label.to_string()).size(14)]
-                .spacing(8)
-                .align_y(Alignment::Center),
+            row![
+                icon(glyph, 20.0),
+                text(label.to_string()).size(crate::theme::sizes::px(14.0))
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         )
         .center_y(Length::Fill),
     )
@@ -69,9 +76,12 @@ pub fn ghost_button<'a>(
 ) -> Element<'a, Message> {
     button(
         container(
-            row![icon(glyph, 20.0), text(label.to_string()).size(14)]
-                .spacing(8)
-                .align_y(Alignment::Center),
+            row![
+                icon(glyph, 20.0),
+                text(label.to_string()).size(crate::theme::sizes::px(14.0))
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         )
         .center_y(Length::Fill),
     )
@@ -91,7 +101,7 @@ pub fn icon_button<'a>(glyph: Icon, tip: &str, p: Palette, msg: Message) -> Elem
         .on_press(msg);
     iced::widget::tooltip(
         b,
-        container(text(tip.to_string()).size(12))
+        container(text(tip.to_string()).size(crate::theme::sizes::px(12.0)))
             .padding([4, 8])
             .style(styles::popup(p, 8.0)),
         iced::widget::tooltip::Position::Top,
@@ -109,9 +119,11 @@ pub fn empty_state<'a>(
     let mut c = column![
         container(icon(glyph, 32.0).color(p.on_primary_container))
             .center(72)
-            .style(styles::fill(p.primary_container, 24.0)),
-        text(title.to_string()).size(18),
-        text(hint.to_string()).size(14).color(p.on_surface_variant),
+            .style(styles::fill(p.primary_container, p.look.radius * 24.0)),
+        text(title.to_string()).size(crate::theme::sizes::px(18.0)),
+        text(hint.to_string())
+            .size(crate::theme::sizes::px(14.0))
+            .color(p.on_surface_variant),
     ]
     .spacing(6)
     .align_x(Alignment::Center);
@@ -165,23 +177,29 @@ pub fn virtual_rows<'a>(
     build: impl Fn(usize) -> Element<'a, Message>,
 ) -> Element<'a, Message> {
     let (start, end) = range;
-    let mut col = column![Space::new().height(start as f32 * ROW_H)];
+    let mut col = column![Space::new().height(start as f32 * row_h())];
     for i in start..end {
-        col = col.push(container(build(i)).height(ROW_H).center_y(ROW_H));
+        col = col.push(container(build(i)).height(row_h()).center_y(row_h()));
     }
-    col.push(Space::new().height(total.saturating_sub(end) as f32 * ROW_H))
+    col.push(Space::new().height(total.saturating_sub(end) as f32 * row_h()))
         .into()
 }
 
 impl App {
     /// Width of the main glass panel, for choosing between side-by-side and stacked layouts.
     pub(crate) fn main_width(&self) -> f32 {
+        let l = self.themes.layout();
         let side = if self.settings().lyrics_open {
-            self.settings().side_width as f32 + 16.0
+            self.settings().side_width as f32 + l.handle()
         } else {
             0.0
         };
-        self.size.width - 32.0 - 96.0 - side
+        let rail = if l.rail_horizontal() {
+            0.0
+        } else {
+            crate::widgets::rail::thickness(&l) + l.gap
+        };
+        self.size.width - 2.0 * l.margin - rail - side
     }
 
     pub(crate) fn page_header<'a>(
@@ -192,14 +210,28 @@ impl App {
         p: Palette,
     ) -> Element<'a, Message> {
         let mut left = column![
-            row![logo::mark(18.0), text("Mosaic").size(14).color(p.primary)]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            text(title).size(28),
+            row![
+                logo::mark(18.0),
+                text("Mosaic")
+                    .size(crate::theme::sizes::px(14.0))
+                    .color(p.primary)
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(title)
+                .size(crate::theme::sizes::heading())
+                .font(iced::Font {
+                    weight: crate::theme::sizes::heading_weight(),
+                    ..crate::theme::fonts::headings()
+                }),
         ]
         .spacing(2);
         if let Some(s) = subtitle {
-            left = left.push(text(s).size(14).color(p.on_surface_variant));
+            left = left.push(
+                text(s)
+                    .size(crate::theme::sizes::px(14.0))
+                    .color(p.on_surface_variant),
+            );
         }
         let actions = iced::widget::Row::with_children(actions)
             .spacing(8)
@@ -243,7 +275,12 @@ impl App {
             r = r.push(
                 button(
                     column![
-                        container(text(*label).size(14).color(color)).center_y(Length::Fill),
+                        container(
+                            text(*label)
+                                .size(crate::theme::sizes::px(14.0))
+                                .color(color)
+                        )
+                        .center_y(Length::Fill),
                         container(Space::new().height(3))
                             .width(Length::Fill)
                             .style(styles::fill(
@@ -252,7 +289,7 @@ impl App {
                                 } else {
                                     iced::Color::TRANSPARENT
                                 },
-                                2.0
+                                p.look.radius * 2.0
                             )),
                     ]
                     .width(Length::Shrink)

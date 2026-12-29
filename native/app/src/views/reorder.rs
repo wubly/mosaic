@@ -1,15 +1,16 @@
 //! Press-and-drag reordering for the queue and playlists: the dragged row follows the cursor in
 //! whole-row steps, and the list is reordered when the button is released.
 
-use iced::widget::{button, container, mouse_area, row, text};
+use crate::theme::text::text;
+use iced::widget::{button, container, mouse_area, row};
 use iced::{Alignment, Element, Length};
 use mosaic_core::format::fmt_ms;
 use mosaic_core::model::Track;
 
 use super::artwork_of;
-use super::common::ROW_H;
 use super::track::{Msg as TrackMsg, TrackRef};
 use crate::app::{App, Message};
+use crate::theme::sizes::row_h;
 use crate::theme::{mix, Palette};
 use crate::widgets::icon::{icon, Icon};
 
@@ -49,7 +50,7 @@ pub fn preview_order(len: usize, from: usize, to: usize) -> Vec<usize> {
 }
 
 pub fn target_for(from: usize, len: usize, start_y: f32, y: f32) -> usize {
-    let steps = ((y - start_y) / ROW_H).round() as isize;
+    let steps = ((y - start_y) / row_h()).round() as isize;
     (from as isize + steps).clamp(0, len as isize - 1) as usize
 }
 
@@ -123,7 +124,7 @@ impl App {
             self.bars(playing, p)
         } else {
             text((shown_index + 1).to_string())
-                .size(14)
+                .size(crate::theme::sizes::px(14.0))
                 .color(p.on_surface_variant)
                 .into()
         };
@@ -143,14 +144,14 @@ impl App {
                 iced::widget::column![
                     container(
                         text(t.title.clone())
-                            .size(14)
+                            .size(crate::theme::sizes::px(14.0))
                             .wrapping(text::Wrapping::None)
                             .color(if active { p.primary } else { p.on_surface })
                     )
                     .clip(true),
                     container(
                         text(t.artist.clone())
-                            .size(12)
+                            .size(crate::theme::sizes::px(12.0))
                             .wrapping(text::Wrapping::None)
                             .color(p.on_surface_variant)
                     )
@@ -184,7 +185,7 @@ impl App {
                 main,
                 container(
                     text(fmt_ms(t.duration))
-                        .size(12)
+                        .size(crate::theme::sizes::px(12.0))
                         .color(p.on_surface_variant)
                 )
                 .width(48)
@@ -198,7 +199,7 @@ impl App {
         .height(48)
         .style(move |_| container::Style {
             background: Some(fill.into()),
-            border: iced::border::rounded(14),
+            border: p.look.rounded(14.0),
             shadow: if dragging {
                 iced::Shadow {
                     color: iced::Color::from_rgba8(0, 0, 0, 0.4),

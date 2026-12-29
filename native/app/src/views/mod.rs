@@ -33,11 +33,14 @@ impl App {
 
     pub(crate) fn art_sized(&self, src: &str, w: f32, h: f32, radius: f32) -> Element<'_, Message> {
         let p = self.palette();
+        let radius = radius * p.look.radius;
+        let p = self.palette();
         let size = w.max(h);
-        match self
-            .images
-            .art(src, (size * self.scale).ceil() as u32, self.now)
-        {
+        match self.images.art(
+            src,
+            (size * self.scale * self.themes.layout().scale).ceil() as u32,
+            self.now,
+        ) {
             Some((handle, opacity)) => image(handle)
                 .width(w)
                 .height(h)

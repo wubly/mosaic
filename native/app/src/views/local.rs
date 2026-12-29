@@ -1,6 +1,7 @@
 //! Port of `LocalView.js`.
 
-use iced::widget::{button, column, container, row, text, text_input, Space};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, row, text_input, Space};
 use iced::{Alignment, Element, Length, Task};
 use mosaic_core::model::Track;
 
@@ -285,11 +286,11 @@ impl App {
                         .map(|c| c.to_uppercase().to_string())
                         .unwrap_or_default(),
                 )
-                .size(16)
+                .size(crate::theme::sizes::px(16.0))
                 .color(p.on_primary_container),
             )
             .center(36)
-            .style(styles::fill(p.primary_container, 18.0))
+            .style(styles::fill(p.primary_container, p.look.radius * 18.0))
             .into()
         } else {
             self.art(cover, 36.0, 18.0)
@@ -298,7 +299,7 @@ impl App {
             avatar,
             column![
                 text(name.to_string())
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .wrapping(text::Wrapping::None),
                 text(format!(
                     "{} {}",
@@ -309,7 +310,7 @@ impl App {
                         "tracks"
                     }
                 ))
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .color(p.on_surface_variant)
             ]
             .width(Length::Fill),
@@ -364,7 +365,7 @@ impl App {
                     row![
                         icon(Icon::Folder, 16.0).color(p.on_surface_variant),
                         text(base(s).to_string())
-                            .size(14)
+                            .size(crate::theme::sizes::px(14.0))
                             .color(p.on_surface_variant),
                         button(container(icon(Icon::Close, 14.0)).center(Length::Fill))
                             .width(22)
@@ -388,7 +389,7 @@ impl App {
                     border: iced::Border {
                         color: p.outline_variant,
                         width: 1.0,
-                        radius: 8.0.into(),
+                        radius: (p.look.radius * 8.0).into(),
                     },
                     ..container::Style::default()
                 })
@@ -408,10 +409,10 @@ impl App {
                 container(
                     column![
                         icon(Icon::LibraryMusic, 44.0).color(p.primary),
-                        text("Bring your own music").size(20),
-                        text("Add a folder, pick files, or just drop them anywhere in this window.").size(14).color(p.on_surface_variant),
+                        text("Bring your own music").size(crate::theme::sizes::px(20.0)),
+                        text("Add a folder, pick files, or just drop them anywhere in this window.").size(crate::theme::sizes::px(14.0)).color(p.on_surface_variant),
                         text("MP3, FLAC, M4A, WAV, OGG, OPUS · covers and tags are read automatically · a matching .lrc file gives you your own synced lyrics.")
-                            .size(14)
+                            .size(crate::theme::sizes::px(14.0))
                             .color(p.on_surface_variant),
                     ]
                     .spacing(10)
@@ -421,7 +422,7 @@ impl App {
                 .width(Length::Fill)
                 .center_x(Length::Fill)
                 .style(move |_| container::Style {
-                    border: iced::Border { color: p.outline_variant, width: 2.0, radius: 28.0.into() },
+                    border: iced::Border { color: p.outline_variant, width: 2.0, radius: (p.look.radius * 28.0).into() },
                     ..container::Style::default()
                 }),
             );
@@ -431,7 +432,7 @@ impl App {
         let filter = text_input("Filter your music", &l.filter)
             .id(FILTER_ID)
             .on_input(|s| Message::Local(Msg::Filter(s)))
-            .size(14)
+            .size(crate::theme::sizes::px(14.0))
             .padding(0)
             .style(move |_, _| iced::widget::text_input::Style {
                 background: iced::Color::TRANSPARENT.into(),
@@ -452,7 +453,7 @@ impl App {
                 .height(40)
                 .width(240)
                 .center_y(40)
-                .style(styles::fill(p.surface_container, 20.0)),
+                .style(styles::field(p, p.surface_container, 20.0)),
                 Space::new().width(Length::Fill),
                 tonal_button("Play", Icon::PlayArrow, p, Message::Local(Msg::Play)),
                 tonal_button("Shuffle", Icon::Shuffle, p, Message::Local(Msg::Shuffle)),
@@ -464,16 +465,21 @@ impl App {
                 ..iced::Padding::ZERO
             }),
         );
-        let mut sorts = row![text("Sort by").size(12).color(p.on_surface_variant)]
-            .spacing(8)
-            .align_y(Alignment::Center);
+        let mut sorts = row![text("Sort by")
+            .size(crate::theme::sizes::px(12.0))
+            .color(p.on_surface_variant)]
+        .spacing(8)
+        .align_y(Alignment::Center);
         for (s, label) in Sort::ALL {
             sorts = sorts.push(
-                button(container(text(label).size(13)).center_y(Length::Fill))
-                    .height(32)
-                    .padding([0, 14])
-                    .style(styles::chip(p, l.sort == s))
-                    .on_press(Message::Local(Msg::Sort(s))),
+                button(
+                    container(text(label).size(crate::theme::sizes::px(13.0)))
+                        .center_y(Length::Fill),
+                )
+                .height(32)
+                .padding([0, 14])
+                .style(styles::chip(p, l.sort == s))
+                .on_press(Message::Local(Msg::Sort(s))),
             );
         }
         body = body.push(container(sorts).padding(iced::Padding {

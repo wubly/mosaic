@@ -2,9 +2,8 @@
 
 use std::time::Duration;
 
-use iced::widget::{
-    button, column, container, pick_list, row, scrollable, text, text_input, Space,
-};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, pick_list, row, scrollable, text_input, Space};
 use iced::{Alignment, Element, Length, Task};
 use mosaic_core::model::Track;
 use mosaic_core::relevance::filter_along;
@@ -599,7 +598,7 @@ impl App {
             .id(SEARCH_ID)
             .on_input(|q| Message::Discover(Msg::Query(q)))
             .on_submit(Message::Discover(Msg::Submit))
-            .size(16)
+            .size(crate::theme::sizes::px(16.0))
             .padding(0)
             .style(move |_, _| iced::widget::text_input::Style {
                 background: iced::Color::TRANSPARENT.into(),
@@ -627,7 +626,7 @@ impl App {
                 .on_press(Message::Discover(Msg::Clear))
                 .into()
         } else {
-            container(text("/").size(12))
+            container(text("/").size(crate::theme::sizes::px(12.0)))
                 .padding([1, 7])
                 .style(styles::kbd(p))
                 .into()
@@ -646,7 +645,7 @@ impl App {
         .width(Length::Fill)
         .max_width(520)
         .center_y(56)
-        .style(styles::fill(p.surface_container_high, 28.0))
+        .style(styles::field(p, p.surface_container_high, 28.0))
         .into()
     }
 
@@ -662,9 +661,9 @@ impl App {
     pub(crate) fn suggestion_list(&self, p: Palette, reserve: bool) -> Element<'_, Message> {
         const ROWS: usize = 5;
         const ROW_H: f32 = 40.0;
-        const BOLD: iced::Font = iced::Font {
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::with_name("Roboto Flex")
+        let bold = iced::Font {
+            weight: iced::font::Weight::Bold,
+            ..iced::Font::DEFAULT
         };
         let d = &self.ui.discover;
         if d.query.trim().is_empty() || !d.suggest_open {
@@ -695,12 +694,15 @@ impl App {
                     use iced::widget::{span, text::Rich};
                     Rich::<(), _>::with_spans([
                         span(&s[..at]).color(p.on_surface_variant),
-                        span(&s[at..]).font(BOLD).color(p.on_surface),
+                        span(&s[at..]).font(bold).color(p.on_surface),
                     ])
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .into()
                 }
-                None => text(s.clone()).size(14).color(p.on_surface).into(),
+                None => text(s.clone())
+                    .size(crate::theme::sizes::px(14.0))
+                    .color(p.on_surface)
+                    .into(),
             };
             button(
                 // The button doesn't centre its content, so the row fills it and centres itself.
@@ -773,12 +775,12 @@ impl App {
                     p.surface_container_high
                 }
                 .into(),
-                border: iced::border::rounded(28),
+                border: p.look.rounded(28.0),
             }
         })
         .menu_style(move |_| iced::overlay::menu::Style {
             background: p.surface_container_highest.into(),
-            border: iced::border::rounded(16),
+            border: p.look.rounded(16.0),
             text_color: p.on_surface,
             selected_text_color: p.on_primary_container,
             selected_background: p.primary_container.into(),
@@ -801,7 +803,7 @@ impl App {
             row![
                 container(
                     text(format!("Songs for “{}”", d.query.trim()))
-                        .size(16)
+                        .size(crate::theme::sizes::px(16.0))
                         .color(p.on_surface_variant)
                 )
                 .padding(iced::Padding {
@@ -815,14 +817,14 @@ impl App {
                 } else {
                     format!("From {service}")
                 })
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .color(p.on_surface_variant),
             ]
             .align_y(Alignment::Center),
         );
         if !d.error.is_empty() {
             body = body.push(
-                container(text(d.error.clone()).size(14))
+                container(text(d.error.clone()).size(crate::theme::sizes::px(14.0)))
                     .padding([12, 16])
                     .width(Length::Fill)
                     .style(styles::error_box(p)),
@@ -851,7 +853,12 @@ impl App {
         p: Palette,
     ) -> iced::widget::Column<'a, Message> {
         let h3 = |s: String| {
-            container(text(s).size(16).color(p.on_surface_variant)).padding(iced::Padding {
+            container(
+                text(s)
+                    .size(crate::theme::sizes::px(16.0))
+                    .color(p.on_surface_variant),
+            )
+            .padding(iced::Padding {
                 top: 32.0,
                 bottom: 16.0,
                 ..iced::Padding::ZERO
@@ -910,7 +917,12 @@ impl App {
             Mode::Charts => "SoundCloud".to_string(),
         };
         let h3 = |s: String| {
-            container(text(s).size(16).color(p.on_surface_variant)).padding(iced::Padding {
+            container(
+                text(s)
+                    .size(crate::theme::sizes::px(16.0))
+                    .color(p.on_surface_variant),
+            )
+            .padding(iced::Padding {
                 top: 32.0,
                 bottom: 16.0,
                 ..iced::Padding::ZERO
@@ -920,10 +932,15 @@ impl App {
         // only Home starts with a title of its own.
         let mut body = if mode == Mode::Home {
             column![
-                row![logo::mark(18.0), text("Mosaic").size(14).color(p.primary)]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                text(title).size(28),
+                row![
+                    logo::mark(18.0),
+                    text("Mosaic")
+                        .size(crate::theme::sizes::px(14.0))
+                        .color(p.primary)
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                text(title).size(crate::theme::sizes::px(28.0)),
                 Space::new().height(24),
                 self.search_row(p),
                 self.suggestion_row(p),
@@ -947,7 +964,12 @@ impl App {
                 _ => "Songs, artists and albums.",
             };
             body = body.push(
-                container(text(hint).size(14).color(p.on_surface_variant)).padding(iced::Padding {
+                container(
+                    text(hint)
+                        .size(crate::theme::sizes::px(14.0))
+                        .color(p.on_surface_variant),
+                )
+                .padding(iced::Padding {
                     top: 24.0,
                     ..iced::Padding::ZERO
                 }),
@@ -1001,12 +1023,15 @@ impl App {
             // Charts live on SoundCloud's tab; Home shows them only until there's history.
             let charts = mode == Mode::Charts || recent.is_empty();
             let chips = iced::widget::Row::with_children(GENRES.iter().map(|(g, label)| {
-                button(container(text(*label).size(14)).center_y(Length::Fill))
-                    .height(32)
-                    .padding([0, 12])
-                    .style(styles::chip(p, *g == d.genre))
-                    .on_press(Message::Discover(Msg::Genre(g)))
-                    .into()
+                button(
+                    container(text(*label).size(crate::theme::sizes::px(14.0)))
+                        .center_y(Length::Fill),
+                )
+                .height(32)
+                .padding([0, 12])
+                .style(styles::chip(p, *g == d.genre))
+                .on_press(Message::Discover(Msg::Genre(g)))
+                .into()
             }))
             .spacing(4)
             .wrap();
@@ -1017,7 +1042,11 @@ impl App {
             if charts {
                 body = body.push(
                     row![
-                        container(text(genre_title).size(16).color(p.on_surface_variant)),
+                        container(
+                            text(genre_title)
+                                .size(crate::theme::sizes::px(16.0))
+                                .color(p.on_surface_variant)
+                        ),
                         Space::new().width(Length::Fill),
                         chips,
                     ]

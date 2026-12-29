@@ -1,6 +1,7 @@
 //! Track tile, row and context menu (`TrackTile.js`, `TrackRow.js`, `TrackMenu.js`).
 
-use iced::widget::{button, column, container, hover, mouse_area, row, stack, text, Space};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, hover, mouse_area, row, stack, Space};
 use iced::{Alignment, Element, Length, Point};
 use mosaic_core::format::fmt_ms;
 use mosaic_core::model::{Source, Track};
@@ -8,6 +9,7 @@ use mosaic_core::model::{Source, Track};
 use super::artwork_of;
 use crate::app::{App, Message};
 use crate::player::PlayerInput;
+use crate::theme::sizes::row_scale;
 use crate::theme::{mix, styles, Palette};
 use crate::widgets::icon::{icon, outlined, Icon};
 
@@ -138,7 +140,9 @@ pub fn provider_tag<'a, M: 'a>(t: &Track, size: f32, color: iced::Color) -> Elem
                 ..container::Style::default()
             }
         }),
-        text(provider_label(t)).size(size).color(color),
+        text(provider_label(t))
+            .size(crate::theme::sizes::px(size))
+            .color(color),
     ]
     .spacing(size * 0.4)
     .align_y(Alignment::Center)
@@ -146,10 +150,13 @@ pub fn provider_tag<'a, M: 'a>(t: &Track, size: f32, color: iced::Color) -> Elem
 }
 
 /// The provider as a dark pill over artwork.
-fn provider_pill<'a, M: 'a>(t: &Track) -> Element<'a, M> {
+fn provider_pill<'a, M: 'a>(t: &Track, p: Palette) -> Element<'a, M> {
     container(provider_tag(t, 11.0, iced::Color::WHITE))
         .padding([1, 8])
-        .style(styles::fill(iced::Color::from_rgba8(0, 0, 0, 0.67), 8.0))
+        .style(styles::fill(
+            iced::Color::from_rgba8(0, 0, 0, 0.67),
+            p.look.radius * 8.0,
+        ))
         .into()
 }
 
@@ -233,6 +240,7 @@ impl App {
         width: f32,
         p: Palette,
     ) -> Element<'a, Message> {
+        let width = crate::theme::sizes::tile(width);
         let active = self.is_active(t);
         let playing = active && self.player.playing;
         let liked = self.store.is_liked(&t.id);
@@ -241,11 +249,18 @@ impl App {
             self.art(artwork_of(t), width, 16.0),
             container(
                 row![
-                    provider_pill(t),
+                    provider_pill(t, p),
                     Space::new().width(Length::Fill),
-                    container(text(fmt_ms(t.duration)).size(11).color(iced::Color::WHITE))
-                        .padding([1, 8])
-                        .style(styles::fill(iced::Color::from_rgba8(0, 0, 0, 0.67), 8.0)),
+                    container(
+                        text(fmt_ms(t.duration))
+                            .size(crate::theme::sizes::px(11.0))
+                            .color(iced::Color::WHITE)
+                    )
+                    .padding([1, 8])
+                    .style(styles::fill(
+                        iced::Color::from_rgba8(0, 0, 0, 0.67),
+                        p.look.radius * 8.0
+                    )),
                 ]
                 .align_y(Alignment::Center),
             )
@@ -272,7 +287,7 @@ impl App {
                 } else {
                     iced::Color::TRANSPARENT
                 },
-                16.0,
+                p.look.radius * 16.0,
             ))
             .into()
         };
@@ -295,7 +310,7 @@ impl App {
                     .padding(0)
                     .style(move |_, _| button::Style {
                         background: Some(iced::Color::from_rgba8(0, 0, 0, 0.67).into()),
-                        border: iced::border::rounded(16),
+                        border: p.look.rounded(16.0),
                         ..button::Style::default()
                     })
                     .on_press(Message::Track(Msg::OpenMenu(r.clone()))),
@@ -326,7 +341,7 @@ impl App {
             art_block,
             container(
                 text(t.title.clone())
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .line_height(iced::Pixels(18.0))
                     .color(crate::theme::alpha(title_color, alpha))
             )
@@ -340,7 +355,7 @@ impl App {
             .clip(true),
             container(
                 text(t.artist.clone())
-                    .size(12)
+                    .size(crate::theme::sizes::px(12.0))
                     .wrapping(text::Wrapping::None)
                     .color(crate::theme::alpha(p.on_surface_variant, alpha))
             )
@@ -375,7 +390,7 @@ impl App {
             self.bars(playing, p)
         } else if show_index {
             text((index + 1).to_string())
-                .size(14)
+                .size(crate::theme::sizes::px(14.0))
                 .color(p.on_surface_variant)
                 .into()
         } else {
@@ -398,25 +413,25 @@ impl App {
             sub_row = sub_row.push(container(Space::new().width(7).height(7)).style(move |_| {
                 container::Style {
                     background: Some(dot.into()),
-                    border: iced::border::rounded(4),
+                    border: p.look.rounded(4.0),
                     ..container::Style::default()
                 }
             }));
         }
         sub_row = sub_row.push(
             text(sub)
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .wrapping(text::Wrapping::None)
                 .color(p.on_surface_variant),
         );
         let main = button(
             row![
-                container(idx).center(32).height(40),
-                self.art(artwork_of(t), 40.0, 10.0),
+                container(idx).center(32).height(40.0 * row_scale()),
+                self.art(artwork_of(t), 40.0 * row_scale(), 10.0),
                 column![
                     container(
                         text(t.title.clone())
-                            .size(14)
+                            .size(crate::theme::sizes::px(14.0))
                             .wrapping(text::Wrapping::None)
                             .color(crate::theme::alpha(
                                 if active { p.primary } else { p.on_surface },
@@ -433,18 +448,18 @@ impl App {
             .align_y(Alignment::Center),
         )
         .width(Length::Fill)
-        .height(48)
+        .height(48.0 * row_scale())
         .padding([0, 4])
         .style(move |_, status| button::Style {
             background: match (active, status) {
                 (true, _) => None,
                 (_, button::Status::Hovered | button::Status::Pressed) => {
-                    Some(mix(p.on_surface, iced::Color::TRANSPARENT, 0.08).into())
+                    Some(mix(p.on_surface, iced::Color::TRANSPARENT, 0.08 * p.look.hover).into())
                 }
                 _ => None,
             },
             text_color: p.on_surface,
-            border: iced::border::rounded(14),
+            border: p.look.rounded(14.0),
             ..button::Style::default()
         })
         .on_press(Message::Track(Msg::Click(r.clone())));
@@ -480,7 +495,7 @@ impl App {
             like,
             container(
                 text(fmt_ms(t.duration))
-                    .size(12)
+                    .size(crate::theme::sizes::px(12.0))
                     .color(p.on_surface_variant)
             )
             .width(48)
@@ -493,7 +508,7 @@ impl App {
             .padding([0, 8])
             .style(move |_| container::Style {
                 background: active.then(|| mix(p.primary, iced::Color::TRANSPARENT, 0.16).into()),
-                border: iced::border::rounded(14),
+                border: p.look.rounded(14.0),
                 ..container::Style::default()
             });
         let line: Element<'a, Message> = mouse_area(line)
@@ -517,7 +532,7 @@ impl App {
                 base[i]
             };
             container(Space::new().width(3).height(h))
-                .style(styles::fill(p.primary, 1.0))
+                .style(styles::fill(p.primary, p.look.radius * 1.0))
                 .into()
         });
         iced::widget::Row::with_children(bars)
@@ -532,9 +547,12 @@ impl App {
         let liked = self.store.is_liked(&t.id);
         let item =
             |glyph: iced::widget::Text<'static>, label: String, action: MenuAction, end: bool| {
-                let mut r = row![glyph.color(p.on_surface_variant), text(label).size(14)]
-                    .spacing(14)
-                    .align_y(Alignment::Center);
+                let mut r = row![
+                    glyph.color(p.on_surface_variant),
+                    text(label).size(crate::theme::sizes::px(14.0))
+                ]
+                .spacing(14)
+                .align_y(Alignment::Center);
                 if end {
                     r = r
                         .push(Space::new().width(Length::Fill))
@@ -556,11 +574,13 @@ impl App {
             .padding([4, 6])
         };
         let head = |title: String, sub: Option<String>| {
-            let mut c = column![text(title).size(14).wrapping(text::Wrapping::None)];
+            let mut c = column![text(title)
+                .size(crate::theme::sizes::px(14.0))
+                .wrapping(text::Wrapping::None)];
             if let Some(s) = sub {
                 c = c.push(
                     text(s)
-                        .size(12)
+                        .size(crate::theme::sizes::px(12.0))
                         .color(p.on_surface_variant)
                         .wrapping(text::Wrapping::None),
                 );
@@ -863,7 +883,7 @@ fn tooltip_unavailable<'a>(
 ) -> Element<'a, Message> {
     iced::widget::tooltip(
         content,
-        container(text(reason).size(12))
+        container(text(reason).size(crate::theme::sizes::px(12.0)))
             .padding([4, 8])
             .style(styles::popup(p, 8.0)),
         iced::widget::tooltip::Position::Top,

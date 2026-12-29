@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
-use iced::widget::{column, container, text};
-use iced::{Alignment, Color, Element, Length, Shadow, Vector};
+use crate::theme::look::Base;
+use crate::theme::text::text;
+use iced::widget::{column, container};
+use iced::{Alignment, Element, Length};
 
 use crate::anim::{Ease, OVERLAY_MS};
 use crate::theme::{alpha, Palette};
@@ -37,20 +39,31 @@ pub fn progress(born: Instant, expires: Instant, now: Instant) -> f32 {
 pub fn view<'a, Message: 'a>(messages: &[Shown], p: Palette) -> Element<'a, Message> {
     let stack = column(messages.iter().map(|m| {
         let t = m.t;
-        container(text(m.message.clone()).size(14).color(alpha(p.surface, t)))
-            .padding([12, 20])
-            .style(move |_| container::Style {
-                background: Some(alpha(p.on_surface, t).into()),
-                text_color: Some(alpha(p.surface, t)),
-                border: iced::border::rounded(12),
-                shadow: Shadow {
-                    color: alpha(Color::BLACK, 0.5 * t),
-                    offset: Vector::new(0.0, 6.0),
-                    blur_radius: 20.0,
-                },
-                ..container::Style::default()
-            })
-            .into()
+        let (mut border, mut shadow) = p.look.surface(
+            p.look.popup,
+            Base {
+                radius: 12.0,
+                outline: 0.0,
+                outline_color: p.outline_variant,
+                shadow: 20.0,
+            },
+        );
+        border.color = alpha(border.color, border.color.a * t);
+        shadow.color = alpha(shadow.color, shadow.color.a * t);
+        container(
+            text(m.message.clone())
+                .size(crate::theme::sizes::px(14.0))
+                .color(alpha(p.surface, t)),
+        )
+        .padding([12, 20])
+        .style(move |_| container::Style {
+            background: Some(alpha(p.on_surface, t).into()),
+            text_color: Some(alpha(p.surface, t)),
+            border,
+            shadow,
+            ..container::Style::default()
+        })
+        .into()
     }))
     .spacing(8)
     .align_x(Alignment::Center);

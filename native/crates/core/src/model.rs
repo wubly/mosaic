@@ -212,6 +212,9 @@ pub struct Settings {
     pub bar_height: f64,
     #[serde(serialize_with = "ser_num")]
     pub side_width: f64,
+    /// File stem of the theme in the themes folder; empty follows the artwork.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub theme: String,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -238,6 +241,7 @@ impl Default for Settings {
             presence: true,
             bar_height: 100.0,
             side_width: 360.0,
+            theme: String::new(),
             extra: Extra::new(),
         }
     }

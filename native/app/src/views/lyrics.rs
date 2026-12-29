@@ -5,9 +5,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::theme::text::text;
 use iced::widget::{
-    button, column, container, mouse_area, responsive, row, scrollable, stack, text, text_input,
-    Space,
+    button, column, container, mouse_area, responsive, row, scrollable, stack, text_input, Space,
 };
 use iced::{Alignment, Element, Font, Length, Task};
 use mosaic_core::lyrics_timing::{build_timings, LyricLine, WordTiming};
@@ -19,15 +19,15 @@ use super::artwork_of;
 use super::common;
 use crate::app::{App, Message};
 use crate::text_measure;
+use crate::theme::sizes::px;
 use crate::theme::{alpha, styles, Palette};
 use crate::widgets::icon::{icon, outlined, Icon};
 
 pub const SCROLL_ID: &str = "lyrics-scroll";
 const LOOKAHEAD: f64 = 0.04;
-const LINE_FONT: Font = Font {
-    weight: iced::font::Weight::Bold,
-    ..Font::with_name("Roboto Flex")
-};
+fn line_font() -> Font {
+    crate::theme::fonts::lyrics(iced::font::Weight::Bold)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {
@@ -39,17 +39,17 @@ pub enum Variant {
 impl Variant {
     fn font_size(self) -> f32 {
         match self {
-            Variant::Panel => 22.0,
-            Variant::Large => 36.0,
-            Variant::Bare => 20.0,
+            Variant::Panel => px(22.0),
+            Variant::Large => px(36.0),
+            Variant::Bare => px(20.0),
         }
     }
 
     fn line_height(self) -> f32 {
         match self {
-            Variant::Panel => 30.0,
-            Variant::Large => 46.0,
-            Variant::Bare => 28.0,
+            Variant::Panel => px(30.0),
+            Variant::Large => px(46.0),
+            Variant::Bare => px(28.0),
         }
     }
 
@@ -203,21 +203,27 @@ impl State {
         };
     }
 
+    /// Drops the cached word widths, for when the font changes.
+    pub fn forget_measures(&self) {
+        self.widths.borrow_mut().clear();
+    }
+
     fn widths(&self, v: Variant) -> Widths {
         let key = v.font_size() as u32;
         if let Some(hit) = self.widths.borrow().get(&key) {
             return hit.clone();
         }
         let size = v.font_size();
-        let space = text_measure::width("a a", size, LINE_FONT)
-            - 2.0 * text_measure::width("a", size, LINE_FONT);
+        let space = text_measure::width("a a", size, line_font())
+            - 2.0 * text_measure::width("a", size, line_font());
         let computed: Vec<Vec<f32>> = self
             .timings
             .iter()
             .map(|line| {
                 line.iter()
                     .map(|w| {
-                        text_measure::width(&w.w, size, LINE_FONT) + if w.gap { space } else { 0.0 }
+                        text_measure::width(&w.w, size, line_font())
+                            + if w.gap { space } else { 0.0 }
                     })
                     .collect()
             })
@@ -273,7 +279,19 @@ impl App {
     }
 
     pub(crate) fn lyrics_box_height(&self) -> f32 {
-        (self.size.height - 40.0 - 32.0 - self.settings().bar_height as f32 - 16.0 - 260.0)
+        let l = self.themes.layout();
+        let rail = if l.rail_horizontal() {
+            crate::widgets::rail::thickness(&l) + l.gap
+        } else {
+            0.0
+        };
+        (self.size.height
+            - l.titlebar
+            - 32.0
+            - self.settings().bar_height as f32
+            - 16.0
+            - 260.0
+            - rail)
             .max(120.0)
     }
 
@@ -283,7 +301,7 @@ impl App {
         if measured > 0.0 {
             measured
         } else if v == Variant::Large {
-            self.size.height - 40.0 - 200.0
+            self.size.height - self.themes.layout().titlebar - 200.0
         } else {
             self.lyrics_box_height()
         }
@@ -486,7 +504,7 @@ impl App {
             (p.primary_container, p.on_primary_container)
         } else {
             (
-                crate::theme::mix(p.on_surface, iced::Color::TRANSPARENT, 0.10),
+                crate::theme::mix(p.on_surface, iced::Color::TRANSPARENT, 0.10 * p.look.hover),
                 p.on_surface_variant,
             )
         };
@@ -495,7 +513,7 @@ impl App {
             iced::widget::container(
                 row![
                     outlined(Icon::Subtitles, 16.0).color(fg),
-                    text(label).size(12).color(fg),
+                    text(label).size(crate::theme::sizes::px(12.0)).color(fg),
                     icon(Icon::ExpandMore, 18.0).color(fg)
                 ]
                 .spacing(6)
@@ -520,7 +538,7 @@ impl App {
                 .into(),
             ),
             text_color: fg,
-            border: iced::border::rounded(15),
+            border: p.look.rounded(15.0),
             ..button::Style::default()
         })
         .on_press(Message::Lyrics(Msg::OpenPicker))
@@ -566,7 +584,7 @@ impl App {
                 let label = |color| {
                     text(w.w.clone())
                         .size(size)
-                        .font(LINE_FONT)
+                        .font(line_font())
                         .line_height(iced::Pixels(h))
                         .wrapping(text::Wrapping::None)
                         .color(color)
@@ -620,13 +638,13 @@ impl App {
         let (top, bottom) = box_padding(v, view_h);
         let body: Element<'_, Message> = match &st.lyrics {
             None => text("Finding lyrics…")
-                .size(14)
+                .size(crate::theme::sizes::px(14.0))
                 .color(p.on_surface_variant)
                 .into(),
             Some(l) if !l.synced.is_empty() => self.lyric_lines(v, p),
             Some(_) if v == Variant::Large => column![
                 text("No synced lyrics for this track.")
-                    .size(16)
+                    .size(crate::theme::sizes::px(16.0))
                     .color(p.on_surface_variant),
                 self.source_pill(p)
             ]
@@ -636,7 +654,7 @@ impl App {
             .into(),
             Some(_) if v == Variant::Bare => column![
                 text("No synced lyrics for this track.")
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .color(p.on_surface_variant),
                 self.source_pill(p)
             ]
@@ -646,7 +664,7 @@ impl App {
             .into(),
             // The panel's header already carries the source pill.
             Some(_) => column![text("No synced lyrics for this track.")
-                .size(14)
+                .size(crate::theme::sizes::px(14.0))
                 .color(p.on_surface_variant)]
             .align_x(Alignment::Center)
             .width(Length::Fill)
@@ -665,6 +683,7 @@ impl App {
             bottom,
             left: side,
         }))
+        .direction(p.look.controls.scrollbar.direction())
         .id(SCROLL_ID)
         .on_scroll(|v| Message::Lyrics(Msg::Scrolled(v.absolute_offset().y)))
         .style(move |theme, status| {
@@ -694,10 +713,10 @@ impl App {
                 column![
                     container(icon(Icon::Lyrics, 32.0).color(p.on_primary_container))
                         .center(72)
-                        .style(styles::fill(p.primary_container, 24.0)),
-                    text("No lyrics yet").size(18),
+                        .style(styles::fill(p.primary_container, p.look.radius * 24.0)),
+                    text("No lyrics yet").size(crate::theme::sizes::px(18.0)),
                     text("Play a song and its lyrics show up here, line by line.")
-                        .size(13)
+                        .size(crate::theme::sizes::px(13.0))
                         .color(p.on_surface_variant),
                 ]
                 .spacing(6)
@@ -714,7 +733,7 @@ impl App {
                 track,
                 true,
                 text(track.title.clone())
-                    .size(18)
+                    .size(crate::theme::sizes::px(18.0))
                     .line_height(iced::Pixels(24.0))
                     .align_x(iced::alignment::Horizontal::Center)
             ),
@@ -722,7 +741,7 @@ impl App {
                 track,
                 false,
                 text(track.artist.to_uppercase())
-                    .size(12)
+                    .size(crate::theme::sizes::px(12.0))
                     .color(p.on_surface_variant)
             ),
             self.source_pill(p),
@@ -766,26 +785,30 @@ impl App {
             ),
             _ => (None, p.on_surface_variant, p.outline_variant),
         };
-        container(text(kind_label(kind)).size(11).color(fg))
-            .padding([0, 8])
-            .height(20)
-            .center_y(20)
-            .style(move |_| container::Style {
-                background: bg.map(Into::into),
-                border: iced::Border {
-                    color: border,
-                    width: 1.0,
-                    radius: 6.0.into(),
-                },
-                ..container::Style::default()
-            })
-            .into()
+        container(
+            text(kind_label(kind))
+                .size(crate::theme::sizes::px(11.0))
+                .color(fg),
+        )
+        .padding([0, 8])
+        .height(20)
+        .center_y(20)
+        .style(move |_| container::Style {
+            background: bg.map(Into::into),
+            border: iced::Border {
+                color: border,
+                width: 1.0,
+                radius: (p.look.radius * 6.0).into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
     }
 
     fn picker_view<'a>(&'a self, picker: &'a Picker, p: Palette) -> Element<'a, Message> {
         let current = self.ui.lyrics.lyrics.as_ref().map(|l| &l.meta);
         let header = row![
-            text("Lyrics sources").size(18),
+            text("Lyrics sources").size(crate::theme::sizes::px(18.0)),
             Space::new().width(Length::Fill),
             super::common::icon_button(
                 Icon::Close,
@@ -801,7 +824,7 @@ impl App {
                 text_input("Search LRCLIB", &picker.query)
                     .on_input(|q| Message::Lyrics(Msg::Query(q)))
                     .on_submit(Message::Lyrics(Msg::Search))
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .padding(0)
                     .style(move |_, _| iced::widget::text_input::Style {
                         background: iced::Color::TRANSPARENT.into(),
@@ -818,12 +841,12 @@ impl App {
         .padding([0, 12])
         .height(40)
         .center_y(40)
-        .style(styles::fill(p.surface_container_high, 20.0));
+        .style(styles::field(p, p.surface_container_high, 20.0));
         let mut body = column![
             header,
             search,
             text("Synced lyrics from LRCLIB for this song and artist")
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .color(p.on_surface_variant),
         ]
         .spacing(12);
@@ -835,9 +858,11 @@ impl App {
                     row![
                         icon(Icon::AutoAwesome, 20.0).color(p.primary),
                         column![
-                            text("Use automatic match").size(14).color(p.primary),
+                            text("Use automatic match")
+                                .size(crate::theme::sizes::px(14.0))
+                                .color(p.primary),
                             text("Let Mosaic choose the best version")
-                                .size(12)
+                                .size(crate::theme::sizes::px(12.0))
                                 .color(p.on_surface_variant)
                         ],
                     ]
@@ -856,7 +881,7 @@ impl App {
                     list = list.push(
                         container(Space::new().height(64))
                             .width(Length::Fill)
-                            .style(styles::fill(p.surface_container_high, 14.0)),
+                            .style(styles::boxed(p, p.surface_container_high, 14.0)),
                     );
                 }
             }
@@ -864,7 +889,7 @@ impl App {
                 list = list.push(
                     container(
                         text("Nothing found. Try another search.")
-                            .size(14)
+                            .size(crate::theme::sizes::px(14.0))
                             .color(p.on_surface_variant),
                     )
                     .padding(16)
@@ -893,7 +918,7 @@ impl App {
                                 cand.duration / 60,
                                 cand.duration % 60
                             ))
-                            .size(12)
+                            .size(crate::theme::sizes::px(12.0))
                             .color(p.on_surface_variant),
                         );
                     }
@@ -905,10 +930,10 @@ impl App {
                         .join(" · ");
                     let mut line = row![column![
                         text(cand.title.clone())
-                            .size(14)
+                            .size(crate::theme::sizes::px(14.0))
                             .wrapping(text::Wrapping::None),
                         text(sub)
-                            .size(12)
+                            .size(crate::theme::sizes::px(12.0))
                             .color(p.on_surface_variant)
                             .wrapping(text::Wrapping::None),
                         tags,
@@ -938,7 +963,7 @@ impl App {
                                         crate::theme::mix(
                                             p.on_surface,
                                             iced::Color::TRANSPARENT,
-                                            0.08,
+                                            0.08 * p.look.hover,
                                         )
                                         .into(),
                                     )
@@ -946,7 +971,7 @@ impl App {
                                     None
                                 },
                                 text_color: p.on_surface,
-                                border: iced::border::rounded(14),
+                                border: p.look.rounded(14.0),
                                 ..button::Style::default()
                             })
                             .on_press(Message::Lyrics(Msg::Pick(Some(cand.id.clone())))),
@@ -956,6 +981,7 @@ impl App {
         }
         body = body.push(crate::widgets::smooth::smooth(
             scrollable(list)
+                .direction(p.look.controls.scrollbar.direction())
                 .style(styles::scrollbar(p))
                 .height(Length::Fill),
         ));
@@ -971,7 +997,7 @@ impl App {
                 .height(Length::Fill)
                 .style(move |_| container::Style {
                     background: Some(p.surface_container.into()),
-                    border: iced::border::rounded(28),
+                    border: p.look.rounded(28.0),
                     ..container::Style::default()
                 }),
         )

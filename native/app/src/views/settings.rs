@@ -1,6 +1,7 @@
 //! Port of `SettingsView.js` (no YouTube or Performance sections).
 
-use iced::widget::{button, column, container, row, text, text_input, Space};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, row, text_input, Space};
 use iced::{Alignment, Element, Length, Task};
 use mosaic_services::update::{self, UpdateState};
 
@@ -62,6 +63,10 @@ pub enum Msg {
     Rescan,
     ClearHistory,
     Onboarding,
+    /// File stem of the theme to use; empty follows the artwork.
+    Theme(String),
+    NewTheme,
+    OpenThemes,
 }
 
 pub fn crossfade_from_fraction(f: f32) -> f64 {
@@ -115,6 +120,29 @@ impl App {
 
     pub(crate) fn on_settings(&mut self, msg: Msg) -> Task<Message> {
         match msg {
+            Msg::Theme(id) => {
+                let task = self.set_setting(|s| s.theme = id);
+                self.reload_themes();
+                task
+            }
+            Msg::NewTheme => match self.themes.create(&self.palette()) {
+                Ok(id) => {
+                    self.toast(format!("Created {id}.toml in the themes folder"));
+                    self.on_settings(Msg::Theme(id))
+                }
+                Err(e) => {
+                    self.toast(format!("Couldn’t create a theme: {e}"));
+                    Task::none()
+                }
+            },
+            Msg::OpenThemes => {
+                let dir = &self.themes.dir;
+                if std::fs::create_dir_all(dir).is_err() || !mosaic_platform::open::open_folder(dir)
+                {
+                    self.toast(format!("Themes are in {}", dir.display()));
+                }
+                Task::none()
+            }
             Msg::CheckUpdate => self.check_update(),
             Msg::Updated(u) => {
                 self.ui.checking_update = false;
@@ -365,8 +393,10 @@ impl App {
         container(
             row![
                 column![
-                    text(title.to_string()).size(16),
-                    text(hint).size(13).color(p.on_surface_variant)
+                    text(title.to_string()).size(crate::theme::sizes::px(16.0)),
+                    text(hint)
+                        .size(crate::theme::sizes::px(13.0))
+                        .color(p.on_surface_variant)
                 ]
                 .spacing(2)
                 .width(Length::Fill),
@@ -396,7 +426,7 @@ impl App {
         container(col)
             .padding([6, 20])
             .width(Length::Fill)
-            .style(styles::fill(p.surface_container, 24.0))
+            .style(styles::section(p))
             .into()
     }
 
@@ -407,16 +437,86 @@ impl App {
         p: Palette,
     ) -> Element<'a, Message> {
         column![
-            container(text(title.to_uppercase()).size(13).color(p.primary)).padding(
-                iced::Padding {
-                    left: 8.0,
-                    ..iced::Padding::ZERO
-                }
-            ),
+            container(
+                text(title.to_uppercase())
+                    .size(crate::theme::sizes::px(13.0))
+                    .color(p.primary)
+            )
+            .padding(iced::Padding {
+                left: 8.0,
+                ..iced::Padding::ZERO
+            }),
             body
         ]
         .spacing(10)
         .into()
+    }
+
+    fn appearance_settings(&self, p: Palette) -> Element<'_, Message> {
+        let current = &self.settings().theme;
+        let chip = |label: String, id: String| -> Element<'_, Message> {
+            button(text(label).size(crate::theme::sizes::px(14.0)))
+                .padding([6, 14])
+                .style(styles::chip(p, *current == id))
+                .on_press(Message::Settings(Msg::Theme(id)))
+                .into()
+        };
+        let mut chips = vec![chip("Material 3".into(), String::new())];
+        chips.extend(
+            self.themes
+                .list
+                .iter()
+                .map(|t| chip(t.name.clone(), t.id.clone())),
+        );
+        let mut picker = column![
+            column![
+                text("Theme").size(crate::theme::sizes::px(16.0)),
+                text("Material 3 is the default and takes its colours from what’s playing. Your own themes change colours, fonts, shapes and layout. They are files in the themes folder, and saving one applies it straight away.")
+                    .size(crate::theme::sizes::px(13.0))
+                    .color(p.on_surface_variant)
+            ]
+            .spacing(2),
+            iced::widget::Row::with_children(chips)
+                .spacing(8)
+                .wrap()
+                .vertical_spacing(8),
+        ]
+        .spacing(12);
+        if let Some(e) = &self.themes.font_problem {
+            picker = picker.push(
+                text(e.clone())
+                    .size(crate::theme::sizes::px(13.0))
+                    .color(p.error),
+            );
+        }
+        for t in &self.themes.list {
+            if let Some(e) = &t.error {
+                picker = picker.push(
+                    text(format!("{}.toml: {e}", t.id))
+                        .size(crate::theme::sizes::px(13.0))
+                        .color(p.error),
+                );
+            }
+        }
+        let actions = iced::widget::Row::with_children(vec![
+            tonal_button("New theme", Icon::Add, p, Message::Settings(Msg::NewTheme)),
+            tonal_button(
+                "Open themes folder",
+                Icon::OpenInNew,
+                p,
+                Message::Settings(Msg::OpenThemes),
+            ),
+        ])
+        .spacing(8)
+        .wrap()
+        .vertical_spacing(8);
+        self.settings_card(
+            vec![
+                container(picker).padding([14, 0]).into(),
+                container(actions).padding([14, 0]).into(),
+            ],
+            p,
+        )
     }
 
     pub(crate) fn settings_view(&self, p: Palette) -> Element<'_, Message> {
@@ -452,49 +552,52 @@ impl App {
                     },
                 )
             };
-            let action: Element<'_, Message> = if u.available
-                && update::can_self_update()
-                && u.asset.is_some()
-            {
-                primary_button(
-                    if self.ui.update_busy {
-                        "Downloading…"
-                    } else if self.ui.update_file.is_some() {
-                        "Restart to update"
-                    } else {
-                        "Update now"
-                    },
-                    Icon::CloudDownload,
-                    p,
-                    Message::Settings(Msg::InstallUpdate),
-                )
-            } else if u.available {
-                primary_button(
-                    "Get update",
-                    Icon::OpenInNew,
-                    p,
-                    Message::Settings(Msg::OpenUpdate),
-                )
-            } else {
-                let label = if self.ui.checking_update {
-                    "Checking…"
+            let action: Element<'_, Message> =
+                if u.available && update::can_self_update() && u.asset.is_some() {
+                    primary_button(
+                        if self.ui.update_busy {
+                            "Downloading…"
+                        } else if self.ui.update_file.is_some() {
+                            "Restart to update"
+                        } else {
+                            "Update now"
+                        },
+                        Icon::CloudDownload,
+                        p,
+                        Message::Settings(Msg::InstallUpdate),
+                    )
+                } else if u.available {
+                    primary_button(
+                        "Get update",
+                        Icon::OpenInNew,
+                        p,
+                        Message::Settings(Msg::OpenUpdate),
+                    )
                 } else {
-                    "Check now"
-                };
-                let b = button(container(text(label.to_string()).size(14)).center_y(Length::Fill))
+                    let label = if self.ui.checking_update {
+                        "Checking…"
+                    } else {
+                        "Check now"
+                    };
+                    let b = button(
+                        container(text(label.to_string()).size(crate::theme::sizes::px(14.0)))
+                            .center_y(Length::Fill),
+                    )
                     .height(40)
                     .padding([0, 20])
                     .style(styles::tonal(p))
                     .on_press_maybe(
                         (!self.ui.checking_update).then_some(Message::Settings(Msg::CheckUpdate)),
                     );
-                b.into()
-            };
+                    b.into()
+                };
             container(
                 row![
                     column![
-                        text(title).size(16),
-                        text(hint).size(13).color(p.on_surface_variant)
+                        text(title).size(crate::theme::sizes::px(16.0)),
+                        text(hint)
+                            .size(crate::theme::sizes::px(13.0))
+                            .color(p.on_surface_variant)
                     ]
                     .spacing(2)
                     .width(Length::Fill),
@@ -519,8 +622,10 @@ impl App {
             container(
                 row![
                     column![
-                        text("Crossfade").size(16),
-                        text(hint).size(13).color(p.on_surface_variant)
+                        text("Crossfade").size(crate::theme::sizes::px(16.0)),
+                        text(hint)
+                            .size(crate::theme::sizes::px(13.0))
+                            .color(p.on_surface_variant)
                     ]
                     .spacing(2)
                     .width(Length::Fill),
@@ -620,18 +725,27 @@ impl App {
                         row(k.split(" + ").enumerate().flat_map(|(i, part)| {
                             let mut v: Vec<Element<'_, Message>> = Vec::new();
                             if i > 0 {
-                                v.push(text(" + ").size(13).color(p.on_surface_variant).into());
+                                v.push(
+                                    text(" + ")
+                                        .size(crate::theme::sizes::px(13.0))
+                                        .color(p.on_surface_variant)
+                                        .into(),
+                                );
                             }
                             v.push(
-                                container(text(part.to_string()).size(12))
-                                    .padding([1, 7])
-                                    .style(styles::kbd(p))
-                                    .into(),
+                                container(
+                                    text(part.to_string()).size(crate::theme::sizes::px(12.0)),
+                                )
+                                .padding([1, 7])
+                                .style(styles::kbd(p))
+                                .into(),
                             );
                             v
                         })),
                         Space::new().width(Length::Fill),
-                        text(d.to_string()).size(14).color(p.on_surface_variant),
+                        text(d.to_string())
+                            .size(crate::theme::sizes::px(14.0))
+                            .color(p.on_surface_variant),
                     ]
                     .align_y(Alignment::Center),
                 )
@@ -644,7 +758,7 @@ impl App {
                     "Mosaic {} · lyrics by LRCLIB · colour from your artwork via Material You.",
                     env!("CARGO_PKG_VERSION")
                 ))
-                .size(14)
+                .size(crate::theme::sizes::px(14.0))
                 .color(p.on_surface_variant),
             )
             .padding([14, 0])
@@ -674,6 +788,7 @@ impl App {
                 ),
                 p,
             ),
+            self.group("Appearance", self.appearance_settings(p), p),
             self.group("Playback", playback, p),
             self.group("Discord", discord, p),
             self.group("Library", library, p),
@@ -734,7 +849,7 @@ impl App {
                         } else {
                             "Import library"
                         })
-                        .size(14)
+                        .size(crate::theme::sizes::px(14.0))
                     )
                     .center_y(Length::Fill)
                 )
@@ -757,21 +872,26 @@ impl App {
             } else {
                 "Connect"
             };
-            button(container(text(label.to_string()).size(14)).center_y(Length::Fill))
-                .height(40)
-                .padding([0, 24])
-                .style(styles::primary(p))
-                .on_press_maybe(
-                    (!st.connecting && !st.client_id.trim().is_empty())
-                        .then_some(Message::Spotify(Sp::Connect)),
-                )
-                .into()
+            button(
+                container(text(label.to_string()).size(crate::theme::sizes::px(14.0)))
+                    .center_y(Length::Fill),
+            )
+            .height(40)
+            .padding([0, 24])
+            .style(styles::primary(p))
+            .on_press_maybe(
+                (!st.connecting && !st.client_id.trim().is_empty())
+                    .then_some(Message::Spotify(Sp::Connect)),
+            )
+            .into()
         };
         let mut col = column![container(
             row![
                 column![
-                    text("Spotify").size(16),
-                    text(hint).size(13).color(p.on_surface_variant)
+                    text("Spotify").size(crate::theme::sizes::px(16.0)),
+                    text(hint)
+                        .size(crate::theme::sizes::px(13.0))
+                        .color(p.on_surface_variant)
                 ]
                 .spacing(2)
                 .width(Length::Fill),
@@ -783,7 +903,7 @@ impl App {
         .padding([14, 0])];
         if !st.error.is_empty() {
             col = col.push(
-                container(text(st.error.clone()).size(13))
+                container(text(st.error.clone()).size(crate::theme::sizes::px(13.0)))
                     .padding([10, 14])
                     .width(Length::Fill)
                     .style(styles::error_box(p)),
@@ -795,21 +915,21 @@ impl App {
                     container(
                         text_input("Spotify client ID", &st.client_id)
                             .on_input(|s| Message::Spotify(Sp::ClientId(s)))
-                            .size(14)
+                            .size(crate::theme::sizes::px(14.0))
                             .padding([0, 16])
-                            .style(move |_, _| iced::widget::text_input::Style {
+                            .style(move |_, _| p.look.controls.input.apply(iced::widget::text_input::Style {
                                 background: p.surface_container_highest.into(),
-                                border: iced::border::rounded(12),
+                                border: p.look.rounded(12.0),
                                 icon: p.on_surface_variant,
                                 placeholder: p.on_surface_variant,
                                 value: p.on_surface,
                                 selection: crate::theme::alpha(p.primary, 0.35),
-                            }),
+                            })),
                     )
                     .height(44)
                     .center_y(44),
                     text("Spotify needs an app of your own: create one at developer.spotify.com/dashboard, add http://127.0.0.1:8898/callback as its redirect URI, and paste its client ID here.")
-                        .size(12)
+                        .size(crate::theme::sizes::px(12.0))
                         .color(p.on_surface_variant),
                 ]
                 .spacing(8)
@@ -871,21 +991,26 @@ impl App {
             } else {
                 "Connect"
             };
-            button(container(text(label.to_string()).size(14)).center_y(Length::Fill))
-                .height(40)
-                .padding([0, 24])
-                .style(styles::primary(p))
-                .on_press_maybe(
-                    (!st.connecting && !st.client_id.trim().is_empty())
-                        .then_some(Message::Youtube(Yt::Connect)),
-                )
-                .into()
+            button(
+                container(text(label.to_string()).size(crate::theme::sizes::px(14.0)))
+                    .center_y(Length::Fill),
+            )
+            .height(40)
+            .padding([0, 24])
+            .style(styles::primary(p))
+            .on_press_maybe(
+                (!st.connecting && !st.client_id.trim().is_empty())
+                    .then_some(Message::Youtube(Yt::Connect)),
+            )
+            .into()
         };
         let mut col = column![container(
             row![
                 column![
-                    text("Own Google client (advanced)").size(16),
-                    text(hint).size(13).color(p.on_surface_variant)
+                    text("Own Google client (advanced)").size(crate::theme::sizes::px(16.0)),
+                    text(hint)
+                        .size(crate::theme::sizes::px(13.0))
+                        .color(p.on_surface_variant)
                 ]
                 .spacing(2)
                 .width(Length::Fill),
@@ -897,7 +1022,7 @@ impl App {
         .padding([14, 0])];
         if !st.error.is_empty() {
             col = col.push(
-                container(text(st.error.clone()).size(13))
+                container(text(st.error.clone()).size(crate::theme::sizes::px(13.0)))
                     .padding([10, 14])
                     .width(Length::Fill)
                     .style(styles::error_box(p)),
@@ -910,15 +1035,20 @@ impl App {
                         text_input(placeholder, value)
                             .on_input(move |s| Message::Youtube(on(s)))
                             .secure(secure)
-                            .size(14)
+                            .size(crate::theme::sizes::px(14.0))
                             .padding([0, 16])
-                            .style(move |_, _| iced::widget::text_input::Style {
-                                background: p.surface_container_highest.into(),
-                                border: iced::border::rounded(12),
-                                icon: p.on_surface_variant,
-                                placeholder: p.on_surface_variant,
-                                value: p.on_surface,
-                                selection: crate::theme::alpha(p.primary, 0.35),
+                            .style(move |_, _| {
+                                p.look
+                                    .controls
+                                    .input
+                                    .apply(iced::widget::text_input::Style {
+                                        background: p.surface_container_highest.into(),
+                                        border: p.look.rounded(12.0),
+                                        icon: p.on_surface_variant,
+                                        placeholder: p.on_surface_variant,
+                                        value: p.on_surface,
+                                        selection: crate::theme::alpha(p.primary, 0.35),
+                                    })
                             }),
                     )
                     .height(44)
@@ -938,7 +1068,7 @@ impl App {
                         Yt::ClientSecret
                     ),
                     text("Make an OAuth client in the Google Cloud console with the YouTube Data API v3 enabled, add http://127.0.0.1:8899/callback as a redirect URI, then paste its client ID and secret here.")
-                        .size(12)
+                        .size(crate::theme::sizes::px(12.0))
                         .color(p.on_surface_variant),
                 ]
                 .spacing(8)
@@ -955,15 +1085,20 @@ impl App {
                 text_input(placeholder, value)
                     .on_input(move |s| Message::Settings(on(s)))
                     .secure(secure)
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .padding([0, 16])
-                    .style(move |_, _| iced::widget::text_input::Style {
-                        background: p.surface_container_highest.into(),
-                        border: iced::border::rounded(12),
-                        icon: p.on_surface_variant,
-                        placeholder: p.on_surface_variant,
-                        value: p.on_surface,
-                        selection: crate::theme::alpha(p.primary, 0.35),
+                    .style(move |_, _| {
+                        p.look
+                            .controls
+                            .input
+                            .apply(iced::widget::text_input::Style {
+                                background: p.surface_container_highest.into(),
+                                border: p.look.rounded(12.0),
+                                icon: p.on_surface_variant,
+                                placeholder: p.on_surface_variant,
+                                value: p.on_surface,
+                                selection: crate::theme::alpha(p.primary, 0.35),
+                            })
                     }),
             )
             .height(44)
@@ -971,9 +1106,9 @@ impl App {
         };
         column![
             column![
-                text("Spotify Soloist").size(16),
+                text("Spotify Soloist").size(crate::theme::sizes::px(16.0)),
                 text("Paste your API key and press Save. Then pick \u{201c}Mosaic\u{201d} once in the Spotify app's devices menu.")
-                    .size(13)
+                    .size(crate::theme::sizes::px(13.0))
                     .color(p.on_surface_variant),
             ]
             .spacing(2),
@@ -1018,11 +1153,11 @@ fn player_order<'a>(p: Palette) -> Element<'a, Message> {
         ""
     };
     column![
-        text("Spotify player").size(16),
+        text("Spotify player").size(crate::theme::sizes::px(16.0)),
         text(format!(
             "Mosaic tries librespot, then Soloist{web}. EQ, leveling, crossfade and the visualizer only work with librespot, which Spotify refuses for many newer accounts."
         ))
-        .size(13)
+        .size(crate::theme::sizes::px(13.0))
         .color(p.on_surface_variant),
     ]
     .spacing(2)

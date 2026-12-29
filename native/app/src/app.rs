@@ -2,7 +2,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use iced::widget::{column, container, image, mouse_area, row, stack, text, Space};
+use crate::theme::text::text;
+use iced::widget::{column, container, image, mouse_area, row, stack, Space};
 use iced::window::{self, Direction};
 use iced::{event, keyboard, mouse, Element, Length, Point, Size, Subscription, Task, Theme};
 use mosaic_audio::Engine;
@@ -16,9 +17,9 @@ use crate::external::{self, External};
 use crate::images::{ImageCache, Key as ImageKey};
 use crate::player::{Effect, PlayerController, PlayerInput, Setting};
 use crate::resolve::resolve_stream;
-use crate::theme::{
-    palette_from_seed, seed_from_rgba, styles, DynamicTheme, Palette, DEFAULT_SEED,
-};
+use crate::theme::custom::Themes;
+use crate::theme::look::Side;
+use crate::theme::{seed_from_rgba, styles, DynamicTheme, Palette, DEFAULT_SEED};
 use crate::views::common;
 use crate::widgets::icon::{icon, Icon};
 use crate::widgets::resizer::{resizer, Axis};
@@ -30,7 +31,6 @@ pub use rail::View;
 const BAR: (f64, f64, f64) = (88.0, 200.0, 100.0);
 const SIDE: (f64, f64, f64) = (280.0, 560.0, 360.0);
 const EDGE: f32 = 6.0;
-const TITLEBAR: f32 = 40.0;
 const MAC_INSET: f32 = 92.0;
 /// Fade-through timings: the old page fades out quickly, the new one eases in.
 const PAGE_OUT_MS: u64 = 90;
@@ -71,6 +71,8 @@ pub enum Message {
     Settings(crate::views::settings::Msg),
     Onboarding(crate::views::onboarding::Msg),
     UpdateTimer,
+    /// Something in the themes folder was written, added or removed.
+    ThemesChanged,
     Spotify(crate::views::spotify::Msg),
     Youtube(crate::views::youtube::Msg),
     Catalog(crate::views::catalog::Msg),
@@ -214,6 +216,8 @@ pub struct App {
     pub(crate) ui: Ui,
     pub(crate) drag: Option<Axis>,
     pub(crate) theme: DynamicTheme,
+    /// The user's own themes, and which one is on.
+    pub(crate) themes: Themes,
     pub(crate) anim: AnimationClock,
     pub(crate) toasts: Vec<Toast>,
     pub(crate) toast_seq: u64,
@@ -302,6 +306,7 @@ impl App {
             },
             drag: None,
             theme: DynamicTheme::default(),
+            themes: Themes::new(flags.dirs.data.join("themes")),
             anim: AnimationClock::default(),
             toasts: Vec::new(),
             toast_seq: 0,
@@ -366,6 +371,7 @@ impl App {
         if flags.migrated {
             app.toast("Imported your library from the previous version");
         }
+        app.reload_themes();
         app.retarget_rail();
         app.refresh_recent();
         #[cfg(target_os = "linux")]
@@ -492,18 +498,88 @@ impl App {
         self.theme.current
     }
 
+    /// Eases to what the chosen theme makes of the current artwork.
+    pub(crate) fn retheme(&mut self) {
+        let target = self.themes.palette();
+        self.theme.transition_to(target, self.now);
+    }
+
+    /// Reads the themes folder again (a file changed, or another theme was picked).
+    pub(crate) fn reload_themes(&mut self) {
+        let before = (self.themes.layout(), self.themes.items());
+        self.themes.reload(&self.store.settings.theme);
+        let resized = self.themes.apply_sizes();
+        if self.themes.apply_fonts() || resized {
+            self.ui.lyrics.forget_measures();
+        }
+        let after = (self.themes.layout(), self.themes.items());
+        // Zooming changes the window's size in logical pixels without a resize event.
+        let zoom = before.0.scale / after.0.scale;
+        self.size = Size::new(self.size.width * zoom, self.size.height * zoom);
+        if before != after {
+            self.retarget_rail();
+        }
+        self.retheme();
+    }
+
+    pub fn scale_factor(&self, _: window::Id) -> f32 {
+        self.themes.layout().scale
+    }
+
+    /// Places a popover just off the player bar, `right` px from the window's right edge (as
+    /// measured with the default margin), rising into place as `t` goes to 1.
+    pub(crate) fn by_bar<'a>(
+        &self,
+        content: Element<'a, Message>,
+        right: f32,
+        t: f32,
+    ) -> Element<'a, Message> {
+        let l = self.themes.layout();
+        let bar = self.settings().bar_height as f32;
+        let slide = 16.0 * (1.0 - t);
+        let mut padding = iced::Padding {
+            right: right - 16.0 + l.margin,
+            ..iced::Padding::ZERO
+        };
+        let align = if l.player == Side::Top {
+            padding.top = l.titlebar + bar + 4.0 - slide;
+            iced::alignment::Vertical::Top
+        } else {
+            padding.bottom = bar + l.margin + 18.0 - slide;
+            iced::alignment::Vertical::Bottom
+        };
+        container(content)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(align)
+            .padding(padding)
+            .into()
+    }
+
     pub(crate) fn settings(&self) -> &Settings {
         &self.store.settings
     }
 
-    fn rail_height(&self) -> f32 {
+    /// The rail's length along the edge it sits on.
+    fn rail_length(&self) -> f32 {
+        let l = self.themes.layout();
+        if l.rail_horizontal() {
+            return (self.size.width - 2.0 * l.margin).max(0.0);
+        }
         let bar = self.settings().bar_height as f32;
-        (self.size.height - TITLEBAR - 16.0 - bar - 16.0).max(0.0)
+        (self.size.height - l.titlebar - l.margin - bar - l.handle()).max(0.0)
     }
 
     pub(crate) fn retarget_rail(&mut self) {
-        let y = rail::pill_y(self.rail_view(), self.rail_height());
-        self.anim.spring("rail-pill", y, 500.0, 36.0);
+        let layout = self.themes.layout();
+        let at = rail::pill_offset(
+            self.rail_view(),
+            self.rail_length(),
+            &layout,
+            &self.themes.items().rail,
+        );
+        self.anim.spring("rail-pill", at, 500.0, 36.0);
     }
 
     /// Eases the page area in after a navigation (the second half of a fade-through).
@@ -703,8 +779,8 @@ impl App {
         }
         self.art_src = src.clone();
         if src.is_empty() {
-            self.theme
-                .transition_to(palette_from_seed(DEFAULT_SEED), self.now);
+            self.themes.art_seed = Some(DEFAULT_SEED);
+            self.retheme();
             self.ambient_prev = self.ambient.take();
             self.anim.tween(
                 "ambient",
@@ -715,8 +791,9 @@ impl App {
             );
             return Task::none();
         }
-        if let Some(cached) = self.theme.cached(&src) {
-            self.theme.transition_to(cached, self.now);
+        if let Some(seed) = self.theme.cached(&src) {
+            self.themes.art_seed = Some(seed);
+            self.retheme();
         }
         self.load_theme_art(src)
     }
@@ -1214,8 +1291,7 @@ impl App {
                 // Fade-through: the current page fades out, then the new one eases in. The rail
                 // pill heads for the new item straight away.
                 self.ui.nav = Some(view);
-                let y = rail::pill_y(view, self.rail_height());
-                self.anim.spring("rail-pill", y, 500.0, 36.0);
+                self.retarget_rail();
                 let now = Instant::now();
                 self.anim.tween(
                     "page",
@@ -1343,20 +1419,34 @@ impl App {
                     self.cursor = point;
                     self.reorder_moved();
                 }
+                let l = self.themes.layout();
+                // The pointer holds the middle of the handle.
+                let half = l.handle() / 2.0;
                 match self.drag {
                     Some(Axis::Horizontal) => {
-                        let bar = clamp(
-                            (f64::from(self.size.height) - 24.0 - f64::from(point.y)).round(),
-                            BAR,
-                        );
-                        self.store.settings.bar_height = bar;
+                        let bar = if l.player == Side::Top {
+                            point.y - l.titlebar - half
+                        } else {
+                            self.size.height - l.margin - point.y - half
+                        };
+                        self.store.settings.bar_height = clamp(f64::from(bar).round(), BAR);
                     }
                     Some(Axis::Vertical) => {
-                        let side = clamp(
-                            (f64::from(self.size.width) - 24.0 - f64::from(point.x)).round(),
-                            SIDE,
-                        );
-                        self.store.settings.side_width = side;
+                        // What lies between the lyrics panel and its edge of the window.
+                        let left = l.lyrics == Side::Left;
+                        let rail_side = if left { Side::Left } else { Side::Right };
+                        let beside = if l.rail == rail_side {
+                            rail::thickness(&l) + l.gap
+                        } else {
+                            0.0
+                        };
+                        let from_edge = if left {
+                            point.x
+                        } else {
+                            self.size.width - point.x
+                        };
+                        let side = from_edge - l.margin - beside - half;
+                        self.store.settings.side_width = clamp(f64::from(side).round(), SIDE);
                     }
                     None => {}
                 }
@@ -1386,13 +1476,18 @@ impl App {
                 }
                 Task::none()
             }
+            Message::ThemesChanged => {
+                self.reload_themes();
+                Task::none()
+            }
             Message::ThemeArt { src, seed, ambient } => {
                 if src != self.art_src && !self.is_debug_theme(&src) {
                     return Task::none();
                 }
-                let palette = crate::theme::palette_from_seed(seed.unwrap_or(DEFAULT_SEED));
-                self.theme.remember(src, palette);
-                self.theme.transition_to(palette, self.now);
+                let seed = seed.unwrap_or(DEFAULT_SEED);
+                self.theme.remember(src, seed);
+                self.themes.art_seed = Some(seed);
+                self.retheme();
                 if let Some(img) = ambient {
                     let handle = ImageCache::handle_for(img);
                     self.ambient_prev = self.ambient.take();
@@ -1644,6 +1739,9 @@ impl App {
             window::resize_events().map(|(_, size)| Message::WindowResized(size)),
             Subscription::run(external_events).map(Message::External),
             Subscription::run(crate::images::requests).map(|()| Message::PollImages),
+            // Event-driven (a file watcher), so saving a theme applies it without polling.
+            Subscription::run_with(self.themes.dir.clone(), crate::theme::custom::watch)
+                .map(|()| Message::ThemesChanged),
             event::listen_with(key_events),
         ];
         if self.player.wants_tick() {
@@ -1749,9 +1847,11 @@ impl App {
         container(
             column![
                 icon(Icon::UploadFile, 56.0).color(ink),
-                text("Drop to add to Mosaic").size(26).color(ink),
+                text("Drop to add to Mosaic")
+                    .size(crate::theme::sizes::px(26.0))
+                    .color(ink),
                 text("Music files and folders are added to your library")
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .color(ink),
             ]
             .spacing(8)
@@ -1781,10 +1881,11 @@ impl App {
             .style(styles::surface(p))]
         .width(Length::Fill)
         .height(Length::Fill);
-        if let Some(prev) = &self.ambient_prev {
+        let backdrop = self.themes.backdrop();
+        if let Some(prev) = self.ambient_prev.as_ref().filter(|_| backdrop) {
             layers = layers.push(layer(prev, 1.0));
         }
-        if let Some(current) = &self.ambient {
+        if let Some(current) = self.ambient.as_ref().filter(|_| backdrop) {
             layers = layers.push(layer(current, fade));
         }
         layers = layers.push(
@@ -1815,7 +1916,9 @@ impl App {
         };
         let brand = row![
             logo::mark(16.0),
-            text("Mosaic").size(13).color(p.on_surface_variant),
+            text("Mosaic")
+                .size(crate::theme::sizes::px(13.0))
+                .color(p.on_surface_variant),
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center);
@@ -1831,7 +1934,8 @@ impl App {
         .on_press(Message::DragWindow)
         .on_double_click(Message::ToggleMaximize);
 
-        let mut bar = row![drag].height(TITLEBAR).align_y(iced::Alignment::Center);
+        let height = self.themes.layout().titlebar;
+        let mut bar = row![drag].height(height).align_y(iced::Alignment::Center);
         if self.ui.mini {
             // The title bar sits over the mini player and swallows its clicks, so the way back
             // lives here.
@@ -1842,7 +1946,7 @@ impl App {
                     .padding(0)
                     .style(styles::icon_button(p, false))
                     .on_press(Message::ToggleMini),
-                container(text("Exit mini player (I)").size(12))
+                container(text("Exit mini player (I)").size(crate::theme::sizes::px(12.0)))
                     .padding([4, 8])
                     .style(styles::popup(p, 8.0)),
                 iced::widget::tooltip::Position::Bottom,
@@ -1853,7 +1957,7 @@ impl App {
             let button = |glyph: Icon, msg: Message, close: bool| {
                 iced::widget::button(container(icon(glyph, 16.0)).center(Length::Fill))
                     .width(46)
-                    .height(TITLEBAR)
+                    .height(height)
                     .padding(0)
                     .style(styles::window_button(p, close))
                     .on_press(msg)
@@ -1871,7 +1975,7 @@ impl App {
                 ))
                 .push(button(Icon::Close, Message::CloseRequested, true));
         }
-        container(bar).width(Length::Fill).height(TITLEBAR).into()
+        container(bar).width(Length::Fill).height(height).into()
     }
 
     fn edges(&self) -> Element<'_, Message> {
@@ -1907,13 +2011,9 @@ impl App {
         let side_w = s.side_width as f32;
         let current = self.view_kind();
 
-        let nav = rail::view(
-            self.rail_view(),
-            self.player.queue.list.len(),
-            self.anim.value("rail-pill", 0.0),
-            p,
-            Message::Nav,
-        );
+        let l = self.themes.layout();
+        let horizontal = l.rail_horizontal();
+
         let content: Element<'_, Message> = match current {
             View::Discover => self.discover_view(p),
             View::Library | View::Playlists => self.library_view(p),
@@ -1943,62 +2043,125 @@ impl App {
                 .height(Length::Fill)
                 .style(styles::fill(
                     crate::theme::alpha(p.surface, (1.0 - t) * 0.9),
-                    28.0
+                    p.look.panel.radius.unwrap_or(p.look.radius * 28.0)
                 )),
         ];
-        let main = container(crate::widgets::page_bar::page_bar(content, p.on_surface))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .clip(true)
-            .style(styles::glass(p));
+        let main = container(crate::widgets::page_bar::page_bar(
+            content,
+            p.on_surface,
+            p.look.controls.scrollbar,
+        ))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .clip(true)
+        .style(styles::glass(p));
 
-        let mut body = row![nav, Space::new().width(16), main].height(Length::Fill);
-        if let Some(t) = self.overlay("pres-lyrics", s.lyrics_open) {
-            body = body
-                .push(resizer(
-                    Axis::Vertical,
-                    self.drag == Some(Axis::Vertical),
-                    p,
-                    Message::ResizerPressed(Axis::Vertical),
-                    Message::ResizerReset(Axis::Vertical),
-                ))
-                .push(
-                    container(self.lyrics_panel(p))
-                        .width(side_w * t)
-                        .height(Length::Fill)
-                        .clip(true)
-                        .style(styles::glass(p)),
-                );
-        }
-        let bar = self.player_bar(p);
-        let gap = row![
-            Space::new().width(rail::WIDTH),
-            resizer(
-                Axis::Horizontal,
-                self.drag == Some(Axis::Horizontal),
+        let lyrics = self.overlay("pres-lyrics", s.lyrics_open).map(|t| {
+            let handle = resizer(
+                Axis::Vertical,
+                self.drag == Some(Axis::Vertical),
+                l.handle(),
                 p,
-                Message::ResizerPressed(Axis::Horizontal),
-                Message::ResizerReset(Axis::Horizontal),
-            ),
-        ];
+                Message::ResizerPressed(Axis::Vertical),
+                Message::ResizerReset(Axis::Vertical),
+            );
+            let panel: Element<'_, Message> = container(self.lyrics_panel(p))
+                .width(side_w * t)
+                .height(Length::Fill)
+                .clip(true)
+                .style(styles::glass(p))
+                .into();
+            (handle, panel)
+        });
+        let (before, after) = match lyrics {
+            Some((handle, panel)) if l.lyrics == Side::Left => (Some([panel, handle]), None),
+            Some((handle, panel)) => (None, Some([handle, panel])),
+            None => (None, None),
+        };
+        let nav = rail::view(
+            self.rail_view(),
+            self.player.queue.list.len(),
+            self.anim.value("rail-pill", 0.0),
+            p,
+            &l,
+            &self.themes.items().rail,
+            Message::Nav,
+        );
+        // A sidebar is a panel of its own.
+        let nav: Element<'_, Message> = if l.rail_list() {
+            container(nav)
+                .height(Length::Fill)
+                .style(styles::glass(p))
+                .into()
+        } else {
+            nav
+        };
+        let (mut upright, lying) = if horizontal {
+            (None, Some(nav))
+        } else {
+            (Some(nav), None)
+        };
+        let mut body = row![].height(Length::Fill);
+        if l.rail == Side::Left {
+            if let Some(nav) = upright.take() {
+                body = body.push(nav).push(Space::new().width(l.gap));
+            }
+        }
+        body = body.extend(before.into_iter().flatten());
+        body = body.push(main);
+        body = body.extend(after.into_iter().flatten());
+        if let Some(nav) = upright {
+            body = body.push(Space::new().width(l.gap)).push(nav);
+        }
+        let mut middle = column![].height(Length::Fill);
+        match lying {
+            Some(nav) if l.rail == Side::Top => {
+                middle = middle.push(nav).push(Space::new().height(l.gap)).push(body);
+            }
+            Some(nav) => {
+                middle = middle.push(body).push(Space::new().height(l.gap)).push(nav);
+            }
+            None => middle = middle.push(body),
+        }
+
+        let bar = self.player_bar(p);
+        // The bar's resize handle spans the panels, not the rail beside them.
+        let beside = || Space::new().width(rail::thickness(&l) + l.gap);
+        let mut handle = row![];
+        if l.rail == Side::Left {
+            handle = handle.push(beside());
+        }
+        handle = handle.push(resizer(
+            Axis::Horizontal,
+            self.drag == Some(Axis::Horizontal),
+            l.handle(),
+            p,
+            Message::ResizerPressed(Axis::Horizontal),
+            Message::ResizerReset(Axis::Horizontal),
+        ));
+        if l.rail == Side::Right {
+            handle = handle.push(beside());
+        }
         let mut layout = column![];
         if let Some(message) = &self.engine_error {
             layout = layout.push(
-                container(text(message.clone()).size(14))
+                container(text(message.clone()).size(crate::theme::sizes::px(14.0)))
                     .padding([10, 16])
                     .width(Length::Fill)
                     .style(styles::error_box(p)),
             );
         }
+        let layout = if l.player == Side::Top {
+            layout.push(bar).push(handle).push(middle)
+        } else {
+            layout.push(middle).push(handle).push(bar)
+        };
         layout
-            .push(body)
-            .push(gap)
-            .push(bar)
             .padding(iced::Padding {
-                top: TITLEBAR,
-                right: 16.0,
-                bottom: 16.0,
-                left: 16.0,
+                top: l.titlebar,
+                right: l.margin,
+                bottom: l.margin,
+                left: l.margin,
             })
             .into()
     }

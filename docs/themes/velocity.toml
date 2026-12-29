@@ -1,0 +1,87 @@
+# Velocity: a dense near-black menu with a periwinkle accent, hairline borders and a text sidebar.
+
+name = "Velocity"
+mode = "dark"
+backdrop = false
+panel_opacity = 1.0
+
+[colors]
+primary = "#8ea6f5"
+on_primary = "#f4f6ff"
+primary_container = "#20243a"
+on_primary_container = "#a5b7fb"
+surface = "#0d0d0f"
+on_surface = "#e4e4e8"
+on_surface_variant = "#8b8b93"
+surface_container = "#131316"
+surface_container_high = "#19191d"
+surface_container_highest = "#222227"
+outline = "#44444d"
+outline_variant = "#26262c"
+
+[layout]
+rail_style = "list"
+gap = 8
+margin = 10
+titlebar = 34
+
+[items]
+rail = [
+    "#listen", "home", "library", "queue",
+    "#services", "soundcloud", "spotify", "youtube", "monochrome",
+    "#other", "device",
+    "spacer", "settings",
+]
+
+[sizes]
+text = 0.9
+heading = 20
+heading_weight = "medium"
+
+[style]
+radius = 0.4
+hover = 0.8
+
+[style.panel]
+radius = 8
+outline = 1
+outline_color = "#ffffff12"
+
+[style.card]
+radius = 6
+outline = 1
+outline_color = "#ffffff0f"
+
+[style.popup]
+radius = 8
+outline = 1
+outline_color = "#ffffff18"
+shadow = 24
+
+[style.button]
+radius = 5
+
+[style.chip]
+radius = 5
+
+[controls.slider]
+thickness = 4
+wave = 0
+thumb = "none"
+
+[controls.switch]
+scale = 0.62
+on = "#8ea6f5"
+off = "#1d1d22"
+knob_on = "#ffffff"
+knob_off = "#e4e4e8"
+
+[controls.input]
+radius = 6
+outline = 1
+outline_color = "#ffffff12"
+
+[controls.scrollbar]
+width = 6
+radius = 3
+color = "#ffffff26"

@@ -3,8 +3,9 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use crate::theme::text::text;
 use iced::widget::{
-    button, column, container, mouse_area, row, scrollable, stack, text, text_input, Space,
+    button, column, container, mouse_area, row, scrollable, stack, text_input, Space,
 };
 use iced::{Alignment, Element, Length, Task};
 use mosaic_services::spotify::embed::{Imported, RemoteTrack};
@@ -234,15 +235,20 @@ impl App {
         let s = &self.ui.import;
         let busy = s.step == Step::Fetching;
         let mut input = text_input("Paste a Spotify playlist or album link", &s.url)
-            .size(15)
+            .size(crate::theme::sizes::px(15.0))
             .padding([0, 20])
-            .style(move |_, _| iced::widget::text_input::Style {
-                background: p.surface_container_highest.into(),
-                border: iced::border::rounded(26),
-                icon: p.on_surface_variant,
-                placeholder: p.on_surface_variant,
-                value: p.on_surface,
-                selection: crate::theme::alpha(p.primary, 0.35),
+            .style(move |_, _| {
+                p.look
+                    .controls
+                    .input
+                    .apply(iced::widget::text_input::Style {
+                        background: p.surface_container_highest.into(),
+                        border: p.look.rounded(26.0),
+                        icon: p.on_surface_variant,
+                        placeholder: p.on_surface_variant,
+                        value: p.on_surface,
+                        selection: crate::theme::alpha(p.primary, 0.35),
+                    })
             });
         if !busy {
             input = input
@@ -250,8 +256,10 @@ impl App {
                 .on_submit(Message::Import(Msg::Start));
         }
         let go = button(
-            container(text(if busy { "Reading…" } else { "Import" }).size(14))
-                .center_y(Length::Fill),
+            container(
+                text(if busy { "Reading…" } else { "Import" }).size(crate::theme::sizes::px(14.0)),
+            )
+            .center_y(Length::Fill),
         )
         .height(40)
         .padding([0, 24])
@@ -266,7 +274,7 @@ impl App {
         .spacing(16);
         if !s.error.is_empty() {
             col = col.push(
-                container(text(s.error.clone()).size(14))
+                container(text(s.error.clone()).size(crate::theme::sizes::px(14.0)))
                     .padding([12, 16])
                     .width(Length::Fill)
                     .style(styles::error_box(p)),
@@ -274,7 +282,7 @@ impl App {
         }
         col.push(
             text("Works with public playlists of up to 100 tracks right away. Connect Spotify in the Spotify tab to import longer or private playlists.")
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .color(p.on_surface_variant),
         )
         .padding(iced::Padding { top: 12.0, right: 28.0, bottom: 28.0, left: 28.0 })
@@ -293,12 +301,13 @@ impl App {
         column![
             container(icon(Icon::CloudDownload, 32.0).color(p.on_primary_container))
                 .center(72)
-                .style(styles::fill(p.primary_container, 24.0)),
-            text(s.data.as_ref().map(|d| d.name.clone()).unwrap_or_default()).size(18),
+                .style(styles::fill(p.primary_container, p.look.radius * 24.0)),
+            text(s.data.as_ref().map(|d| d.name.clone()).unwrap_or_default())
+                .size(crate::theme::sizes::px(18.0)),
             text(format!(
                 "Finding {total} songs on SoundCloud… {done} / {total}"
             ))
-            .size(14)
+            .size(crate::theme::sizes::px(14.0))
             .color(p.on_surface_variant),
             container(
                 container(
@@ -306,10 +315,10 @@ impl App {
                         .width(Length::FillPortion((frac * 1000.0) as u16 + 1))
                         .height(6)
                 )
-                .style(styles::fill(p.primary, 3.0))
+                .style(styles::fill(p.primary, p.look.radius * 3.0))
             )
             .width(420)
-            .style(styles::fill(p.outline_variant, 3.0)),
+            .style(styles::fill(p.outline_variant, p.look.radius * 3.0)),
         ]
         .spacing(10)
         .align_x(Alignment::Center)
@@ -327,7 +336,7 @@ impl App {
         let missing = s.missing();
         let name = text_input("Playlist name", &s.name)
             .on_input(|n| Message::Import(Msg::Name(n)))
-            .size(20)
+            .size(crate::theme::sizes::px(20.0))
             .padding([6, 0])
             .style(move |_, _| iced::widget::text_input::Style {
                 background: iced::Color::TRANSPARENT.into(),
@@ -351,7 +360,7 @@ impl App {
                     String::new()
                 }
             ))
-            .size(14)
+            .size(crate::theme::sizes::px(14.0))
             .color(p.on_surface_variant),
         ]
         .spacing(4)
@@ -362,7 +371,11 @@ impl App {
             left: 28.0,
         });
         if data.via == "embed" && total >= EMBED_LIMIT && !self.ui.spotify.status.connected {
-            head = head.push(text(TRUNCATED).size(12).color(p.on_surface_variant));
+            head = head.push(
+                text(TRUNCATED)
+                    .size(crate::theme::sizes::px(12.0))
+                    .color(p.on_surface_variant),
+            );
         }
         let mut list = column![].spacing(0);
         for (i, t) in data.tracks.iter().enumerate() {
@@ -401,11 +414,11 @@ impl App {
             let col = |title: String, sub: String| {
                 column![
                     text(title)
-                        .size(14)
+                        .size(crate::theme::sizes::px(14.0))
                         .wrapping(text::Wrapping::None)
                         .color(crate::theme::alpha(p.on_surface, dim)),
                     text(sub)
-                        .size(12)
+                        .size(crate::theme::sizes::px(12.0))
                         .wrapping(text::Wrapping::None)
                         .color(crate::theme::alpha(p.on_surface_variant, dim)),
                 ]
@@ -417,7 +430,7 @@ impl App {
                     format!("{} · {}% match", m.track.artist, (m.score * 100.0).round()),
                 ),
                 None => column![text("No match on SoundCloud")
-                    .size(12)
+                    .size(crate::theme::sizes::px(12.0))
                     .color(p.on_surface_variant)]
                 .width(Length::FillPortion(1)),
             };
@@ -436,15 +449,25 @@ impl App {
             );
         }
         let foot = row![
-            button(container(text("Cancel").size(14).color(p.primary)).center_y(Length::Fill))
-                .height(40)
-                .padding([0, 12])
-                .style(styles::ghost(p))
-                .on_press(Message::Import(Msg::Close)),
+            button(
+                container(
+                    text("Cancel")
+                        .size(crate::theme::sizes::px(14.0))
+                        .color(p.primary)
+                )
+                .center_y(Length::Fill)
+            )
+            .height(40)
+            .padding([0, 12])
+            .style(styles::ghost(p))
+            .on_press(Message::Import(Msg::Close)),
             Space::new().width(Length::Fill),
             button(
-                container(text(format!("Create playlist · {matched}")).size(14))
-                    .center_y(Length::Fill)
+                container(
+                    text(format!("Create playlist · {matched}"))
+                        .size(crate::theme::sizes::px(14.0))
+                )
+                .center_y(Length::Fill)
             )
             .height(40)
             .padding([0, 24])
@@ -457,6 +480,7 @@ impl App {
             head,
             crate::widgets::smooth::smooth(
                 scrollable(container(list).padding([0, 16]))
+                    .direction(p.look.controls.scrollbar.direction())
                     .style(styles::scrollbar(p))
                     .height(Length::Fill)
             ),
@@ -473,9 +497,9 @@ impl App {
         };
         let head = row![
             column![
-                text("Import from Spotify").size(24),
+                text("Import from Spotify").size(crate::theme::sizes::px(24.0)),
                 text("Bring a playlist or album over. Songs are matched on SoundCloud.")
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .color(p.on_surface_variant),
             ]
             .width(Length::Fill),

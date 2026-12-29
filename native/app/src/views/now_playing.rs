@@ -1,6 +1,7 @@
 //! Port of `NowPlaying.js` and `MiniPlayer.js`.
 
-use iced::widget::{button, column, container, row, stack, text, Space};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, row, stack, Space};
 use iced::{Alignment, Element, Length, Task};
 
 use super::lyrics::Variant;
@@ -99,7 +100,7 @@ impl App {
                 track,
                 true,
                 text(track.title.clone())
-                    .size(28)
+                    .size(crate::theme::sizes::px(28.0))
                     .line_height(iced::Pixels(36.0))
                     .align_x(iced::alignment::Horizontal::Center)
             ),
@@ -107,7 +108,7 @@ impl App {
                 track,
                 false,
                 text(track.artist.clone())
-                    .size(16)
+                    .size(crate::theme::sizes::px(16.0))
                     .color(p.on_surface_variant)
             ),
             container(crate::views::track::provider_tag(
@@ -194,7 +195,7 @@ impl App {
                     .padding(0)
                     .style(styles::icon_button(p, false))
                     .on_press(msg),
-                container(text(tip.to_string()).size(12))
+                container(text(tip.to_string()).size(crate::theme::sizes::px(12.0)))
                     .padding([4, 8])
                     .style(styles::popup(p, 8.0)),
                 iced::widget::tooltip::Position::Bottom,
@@ -210,7 +211,7 @@ impl App {
             None => (
                 container(icon(Icon::MusicNote, 36.0).color(p.on_surface_variant))
                     .center(116)
-                    .style(styles::fill(p.surface_container_high, 18.0))
+                    .style(styles::fill(p.surface_container_high, p.look.radius * 18.0))
                     .into(),
                 "Nothing playing".to_string(),
                 "Pick a track in the full window".to_string(),
@@ -218,9 +219,11 @@ impl App {
         };
         let head = row![
             column![
-                text(title).size(16).wrapping(text::Wrapping::None),
+                text(title)
+                    .size(crate::theme::sizes::px(16.0))
+                    .wrapping(text::Wrapping::None),
                 text(artist)
-                    .size(13)
+                    .size(crate::theme::sizes::px(13.0))
                     .color(p.on_surface_variant)
                     .wrapping(text::Wrapping::None),
             ]

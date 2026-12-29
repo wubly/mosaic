@@ -1,7 +1,8 @@
 //! Library tabs, playlists and stats (`LibraryView.js`, `LikedList.js`, `HistoryList.js`,
 //! `Stats.js`, `PlaylistsTab.js`, `PlaylistDetail.js`, `Collage.js`).
 
-use iced::widget::{column, container, row, text, text_input, Space};
+use crate::theme::text::text;
+use iced::widget::{column, container, row, text_input, Space};
 use iced::{Alignment, Element, Length, Task};
 use mosaic_core::format::{ago, hm};
 use mosaic_core::model::Track;
@@ -240,7 +241,10 @@ impl App {
             .width(size)
             .height(size)
             .clip(true)
-            .style(styles::fill(p.surface_container_highest, 20.0))
+            .style(styles::fill(
+                p.surface_container_highest,
+                p.look.radius * 20.0,
+            ))
             .into()
     }
 
@@ -366,15 +370,19 @@ impl App {
             );
             rows = rows.push(iced::widget::stack![
                 line,
-                container(text(ago(h.at, now_ms)).size(12).color(p.on_surface_variant))
-                    .width(Length::Fill)
-                    .height(48)
-                    .center_y(48)
-                    .align_x(iced::alignment::Horizontal::Right)
-                    .padding(iced::Padding {
-                        right: 150.0,
-                        ..iced::Padding::ZERO
-                    }),
+                container(
+                    text(ago(h.at, now_ms))
+                        .size(crate::theme::sizes::px(12.0))
+                        .color(p.on_surface_variant)
+                )
+                .width(Length::Fill)
+                .height(48)
+                .center_y(48)
+                .align_x(iced::alignment::Horizontal::Right)
+                .padding(iced::Padding {
+                    right: 150.0,
+                    ..iced::Padding::ZERO
+                }),
             ]);
         }
         column![
@@ -417,9 +425,9 @@ impl App {
             iced::widget::button(
                 column![
                     self.collage(&pl.tracks, 160.0, p),
-                    text(pl.name.clone()).size(14),
+                    text(pl.name.clone()).size(crate::theme::sizes::px(14.0)),
                     text(format!("{} tracks", pl.tracks.len()))
-                        .size(14)
+                        .size(crate::theme::sizes::px(14.0))
                         .color(p.on_surface_variant),
                 ]
                 .spacing(4)
@@ -447,7 +455,7 @@ impl App {
                 .id("playlist-name")
                 .on_input(|s| Message::Library(Msg::RenameInput(s)))
                 .on_submit(Message::Library(Msg::Rename))
-                .size(32)
+                .size(crate::theme::sizes::px(32.0))
                 .padding([0, 0])
                 .style(move |_, _| iced::widget::text_input::Style {
                     background: iced::Color::TRANSPARENT.into(),
@@ -462,7 +470,9 @@ impl App {
                     selection: crate::theme::alpha(p.primary, 0.35),
                 })
                 .into(),
-            None => text(pl.name.clone()).size(32).into(),
+            None => text(pl.name.clone())
+                .size(crate::theme::sizes::px(32.0))
+                .into(),
         };
         let mut actions = self.play_all(ListRef::Playlist(pl.id.clone()), p);
         if !pl.tracks.is_empty() {
@@ -496,7 +506,7 @@ impl App {
                     String::new()
                 }
             ))
-            .size(14)
+            .size(crate::theme::sizes::px(14.0))
             .color(p.on_surface_variant),
             iced::widget::Row::with_children(actions)
                 .spacing(8)
@@ -588,14 +598,14 @@ impl App {
                 self.art(artwork_of(&lead.track), 112.0, 20.0),
                 column![
                     text("MOST PLAYED")
-                        .size(12)
+                        .size(crate::theme::sizes::px(12.0))
                         .color(crate::theme::alpha(p.on_primary_container, 0.8)),
                     text(lead.track.title.clone())
-                        .size(28)
+                        .size(crate::theme::sizes::px(28.0))
                         .wrapping(text::Wrapping::None)
                         .color(p.on_primary_container),
                     text(lead.track.artist.clone())
-                        .size(14)
+                        .size(crate::theme::sizes::px(14.0))
                         .color(crate::theme::alpha(p.on_primary_container, 0.8)),
                     text(format!(
                         "{}{}",
@@ -606,7 +616,7 @@ impl App {
                             String::new()
                         }
                     ))
-                    .size(13)
+                    .size(crate::theme::sizes::px(13.0))
                     .color(p.on_primary_container),
                 ]
                 .spacing(2),
@@ -616,11 +626,11 @@ impl App {
         )
         .padding(20)
         .width(Length::Fill)
-        .style(styles::fill(p.primary_container, 28.0));
+        .style(styles::boxed(p, p.primary_container, 28.0));
 
         let card = |value: String, label: &str, flame: bool| {
             let mut v = row![text(value)
-                .size(32)
+                .size(crate::theme::sizes::px(32.0))
                 .wrapping(text::Wrapping::None)
                 .color(p.primary)]
             .spacing(6)
@@ -631,7 +641,9 @@ impl App {
             container(
                 column![
                     v,
-                    text(label.to_string()).size(14).color(p.on_surface_variant)
+                    text(label.to_string())
+                        .size(crate::theme::sizes::px(14.0))
+                        .color(p.on_surface_variant)
                 ]
                 .spacing(2),
             )
@@ -669,15 +681,17 @@ impl App {
                 column![
                     container(
                         container(Space::new().width(Length::Fill).height(frac * 92.0 * grow))
-                            .style(styles::fill(color, 8.0))
+                            .style(styles::fill(color, p.look.radius * 8.0))
                     )
                     .height(Length::Fill)
                     .align_y(iced::alignment::Vertical::Bottom),
-                    text(letter).size(11).color(if today_col {
-                        p.primary
-                    } else {
-                        p.on_surface_variant
-                    }),
+                    text(letter)
+                        .size(crate::theme::sizes::px(11.0))
+                        .color(if today_col {
+                            p.primary
+                        } else {
+                            p.on_surface_variant
+                        }),
                 ]
                 .spacing(6)
                 .align_x(Alignment::Center)
@@ -686,22 +700,26 @@ impl App {
         }
         let activity = column![
             row![
-                text("Last 2 weeks").size(16).color(p.on_surface_variant),
+                text("Last 2 weeks")
+                    .size(crate::theme::sizes::px(16.0))
+                    .color(p.on_surface_variant),
                 Space::new().width(Length::Fill),
                 text(if s.week > 0.0 {
                     format!("{} this week", hm(s.week))
                 } else {
                     "Nothing this week yet".into()
                 })
-                .size(14)
+                .size(crate::theme::sizes::px(14.0))
                 .color(p.on_surface_variant),
             ],
             bars,
         ]
         .spacing(12);
 
-        let mut top_tracks =
-            column![text("Top tracks").size(16).color(p.on_surface_variant)].spacing(12);
+        let mut top_tracks = column![text("Top tracks")
+            .size(crate::theme::sizes::px(16.0))
+            .color(p.on_surface_variant)]
+        .spacing(12);
         for (i, t) in s.tracks.iter().enumerate() {
             top_tracks = top_tracks.push(rank_row(
                 p,
@@ -712,8 +730,10 @@ impl App {
                 t.count,
             ));
         }
-        let mut top_artists =
-            column![text("Top artists").size(16).color(p.on_surface_variant)].spacing(12);
+        let mut top_artists = column![text("Top artists")
+            .size(crate::theme::sizes::px(16.0))
+            .color(p.on_surface_variant)]
+        .spacing(12);
         for (i, a) in s.artists.iter().enumerate() {
             let sub = if a.seconds >= 60.0 {
                 format!("{} listened", hm(a.seconds))
@@ -755,21 +775,25 @@ fn rank_row<'a>(
     row![
         container(
             text((i + 1).to_string())
-                .size(14)
+                .size(crate::theme::sizes::px(14.0))
                 .color(p.on_surface_variant)
         )
         .width(20)
         .align_x(iced::alignment::Horizontal::Center),
         art,
         column![
-            text(title).size(14).wrapping(text::Wrapping::None),
+            text(title)
+                .size(crate::theme::sizes::px(14.0))
+                .wrapping(text::Wrapping::None),
             text(sub)
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .color(p.on_surface_variant)
                 .wrapping(text::Wrapping::None)
         ]
         .width(Length::Fill),
-        text(format!("{n}×")).size(13).color(p.on_surface_variant),
+        text(format!("{n}×"))
+            .size(crate::theme::sizes::px(13.0))
+            .color(p.on_surface_variant),
     ]
     .spacing(12)
     .align_y(Alignment::Center)

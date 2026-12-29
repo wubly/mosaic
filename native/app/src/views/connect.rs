@@ -9,7 +9,8 @@
 
 use std::time::{Duration, Instant};
 
-use iced::widget::{button, column, container, mouse_area, row, stack, text, tooltip, Space};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, mouse_area, row, stack, tooltip, Space};
 use iced::{Alignment, Element, Length, Task};
 use mosaic_core::format::fmt_secs;
 use mosaic_core::model::{Session, Source, Track, TrackId};
@@ -672,70 +673,68 @@ impl App {
         let where_ = row![
             icon(Icon::Sensors, 14.0).color(p.primary),
             text(format!("Playing on {}", r.device.name))
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .color(p.primary)
                 .wrapping(text::Wrapping::None),
         ]
         .spacing(4)
         .align_y(Alignment::Center);
-        let now: Element<'_, Message> = match &pb.track {
+        let (cover, title): (Element<'a, Message>, Element<'a, Message>) = match &pb.track {
             Some(track) => {
                 let key = appear::key_of(&track.id);
-                row![
-                    appear::enter(
-                        self.art(super::artwork_of(track), thumb, 16.0),
-                        key,
-                        0,
-                        10,
-                        true
-                    ),
-                    appear::enter(
-                        container(column![
-                            container(
-                                text(track.title.clone())
-                                    .size(16)
-                                    .wrapping(text::Wrapping::None)
-                            )
-                            .clip(true),
-                            container(
-                                text(track.artist.clone())
-                                    .size(14)
-                                    .style(styles::muted(p))
-                                    .wrapping(text::Wrapping::None)
-                            )
-                            .clip(true),
-                            where_,
-                        ])
-                        .width(Length::Shrink),
-                        key,
-                        1,
-                        10,
-                        false
-                    ),
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center)
-                .into()
+                let cover = appear::enter(
+                    self.art(super::artwork_of(track), thumb, 16.0),
+                    key,
+                    0,
+                    10,
+                    true,
+                );
+                let title = appear::enter(
+                    container(column![
+                        container(
+                            text(track.title.clone())
+                                .size(crate::theme::sizes::px(16.0))
+                                .wrapping(text::Wrapping::None)
+                        )
+                        .clip(true),
+                        container(
+                            text(track.artist.clone())
+                                .size(crate::theme::sizes::px(14.0))
+                                .style(styles::muted(p))
+                                .wrapping(text::Wrapping::None)
+                        )
+                        .clip(true),
+                        where_,
+                    ])
+                    .width(Length::Shrink),
+                    key,
+                    1,
+                    10,
+                    false,
+                );
+                (cover, title)
             }
-            None => row![
+            None => (
                 container(icon(Icon::Sensors, 24.0).color(p.on_surface_variant))
                     .center(thumb.min(56.0))
-                    .style(styles::fill(p.surface_container_highest, 16.0)),
+                    .style(styles::fill(
+                        p.surface_container_highest,
+                        p.look.radius * 16.0,
+                    ))
+                    .into(),
                 column![
-                    text(r.device.name.clone()).size(16),
+                    text(r.device.name.clone()).size(crate::theme::sizes::px(16.0)),
                     text(if pb.playing {
                         "Playing something Mosaic can't show"
                     } else {
                         "Nothing playing there yet"
                     })
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .style(styles::muted(p)),
                     where_,
                 ]
-            ]
-            .spacing(12)
-            .align_y(Alignment::Center)
-            .into(),
+                .into(),
+            ),
         };
 
         let (current, duration, fraction) = self.remote_fraction(r);
@@ -763,14 +762,14 @@ impl App {
             .style(move |_, status| button::Style {
                 background: Some(
                     if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                        crate::theme::mix(iced::Color::WHITE, p.primary, 0.08)
+                        crate::theme::mix(iced::Color::WHITE, p.primary, 0.08 * p.look.hover)
                     } else {
                         p.primary
                     }
                     .into(),
                 ),
                 text_color: p.on_primary,
-                border: iced::border::rounded(if pb.playing { 28.0 } else { 18.0 }),
+                border: p.look.rounded(if pb.playing { 28.0 } else { 18.0 }),
                 ..button::Style::default()
             })
             .on_press(toggle),
@@ -790,36 +789,6 @@ impl App {
                 p,
             )
         };
-        let mut transport = row![].spacing(6).align_y(Alignment::Center);
-        if !compact {
-            transport = transport.push(small_btn(
-                icon(Icon::Shuffle, 22.0),
-                "Shuffle (S)",
-                pb.shuffle,
-                p,
-                Message::Connect(Msg::ToggleShuffle),
-            ));
-        }
-        transport = transport
-            .push(skip(Icon::SkipPrevious, "Previous", PlayerInput::Prev))
-            .push(container(play).padding([0, 4]))
-            .push(skip(Icon::SkipNext, "Next", PlayerInput::Next));
-        if !compact {
-            transport = transport.push(small_btn(
-                icon(
-                    if pb.repeat == Repeat::Track {
-                        Icon::RepeatOne
-                    } else {
-                        Icon::Repeat
-                    },
-                    22.0,
-                ),
-                "Repeat (R)",
-                pb.repeat != Repeat::Off,
-                p,
-                Message::Connect(Msg::CycleRepeat),
-            ));
-        }
         let moving = pb.playing && duration > 0.0;
         let motion = Some(crate::widgets::wavy_slider::Motion {
             at: self.now,
@@ -827,9 +796,13 @@ impl App {
             epoch: self.epoch,
         });
         let seek = row![
-            container(text(fmt_secs(current)).size(12).style(styles::muted(p)))
-                .width(36)
-                .align_x(iced::alignment::Horizontal::Right),
+            container(
+                text(fmt_secs(current))
+                    .size(crate::theme::sizes::px(12.0))
+                    .style(styles::muted(p))
+            )
+            .width(36)
+            .align_x(iced::alignment::Horizontal::Right),
             wavy_slider(
                 fraction,
                 if pb.playing { 1.0 } else { 0.02 },
@@ -837,56 +810,74 @@ impl App {
                 p,
                 |f| Message::Connect(Msg::Seek(f))
             ),
-            container(text(fmt_secs(duration)).size(12).style(styles::muted(p))).width(36),
+            container(
+                text(fmt_secs(duration))
+                    .size(crate::theme::sizes::px(12.0))
+                    .style(styles::muted(p))
+            )
+            .width(36),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
-        let controls = column![transport, seek]
-            .align_x(Alignment::Center)
-            .width(Length::Fill);
-
-        let mut tools = row![].spacing(4).align_y(Alignment::Center);
-        if let Some(b) = self.devices_button(p) {
-            tools = tools.push(b);
-        }
-        if let Some(v) = r.device.volume {
-            let glyph = if v == 0 {
-                Icon::VolumeOff
-            } else if v < 50 {
-                Icon::VolumeDown
-            } else {
-                Icon::VolumeUp
-            };
-            tools = tools.push(
-                row![
-                    container(icon(glyph, 22.0)).center(40),
-                    container(flat_slider(f32::from(v) / 100.0, p, |f| {
-                        Message::Connect(Msg::Volume(f))
-                    }))
-                    .width(104),
-                ]
-                .spacing(4)
-                .align_y(Alignment::Center),
-            );
-        }
-
-        container(
-            row![
-                container(now).width(Length::FillPortion(10)).clip(true),
-                container(controls).width(Length::FillPortion(13)),
-                container(tools)
-                    .width(Length::FillPortion(10))
-                    .align_x(iced::alignment::Horizontal::Right),
-            ]
-            .spacing(24)
-            .align_y(Alignment::Center),
-        )
-        .padding([8, 24])
-        .width(Length::Fill)
-        .height(bar_h)
-        .center_y(bar_h)
-        .style(styles::glass(p))
-        .into()
+        let mut cover = Some(cover);
+        let mut title = Some(title);
+        let mut play = Some(play);
+        let mut seek = Some(seek.into());
+        self.bar_frame(p, |item| {
+            use crate::theme::items::BarItem as B;
+            match item {
+                B::Cover => cover.take(),
+                B::Title => title.take(),
+                B::Shuffle if !compact => Some(small_btn(
+                    icon(Icon::Shuffle, 22.0),
+                    "Shuffle (S)",
+                    pb.shuffle,
+                    p,
+                    Message::Connect(Msg::ToggleShuffle),
+                )),
+                B::Previous => Some(skip(Icon::SkipPrevious, "Previous", PlayerInput::Prev)),
+                B::Play => play
+                    .take()
+                    .map(|play| container(play).padding([0, 4]).into()),
+                B::Next => Some(skip(Icon::SkipNext, "Next", PlayerInput::Next)),
+                B::Repeat if !compact => Some(small_btn(
+                    icon(
+                        if pb.repeat == Repeat::Track {
+                            Icon::RepeatOne
+                        } else {
+                            Icon::Repeat
+                        },
+                        22.0,
+                    ),
+                    "Repeat (R)",
+                    pb.repeat != Repeat::Off,
+                    p,
+                    Message::Connect(Msg::CycleRepeat),
+                )),
+                B::Seek => seek.take(),
+                B::Devices => self.devices_button(p),
+                B::Volume => r.device.volume.map(|v| {
+                    let glyph = if v == 0 {
+                        Icon::VolumeOff
+                    } else if v < 50 {
+                        Icon::VolumeDown
+                    } else {
+                        Icon::VolumeUp
+                    };
+                    row![
+                        container(icon(glyph, 22.0)).center(40),
+                        container(flat_slider(f32::from(v) / 100.0, p, |f| {
+                            Message::Connect(Msg::Volume(f))
+                        }))
+                        .width(104),
+                    ]
+                    .spacing(4)
+                    .align_y(Alignment::Center)
+                    .into()
+                }),
+                _ => None,
+            }
+        })
     }
 
     /// The device picker, unfolding above the player bar.
@@ -910,11 +901,13 @@ impl App {
                             } else {
                                 p.surface_container_highest
                             },
-                            20.0
+                            p.look.radius * 20.0
                         )),
                     column![
-                        text(name).size(15).color(ink),
-                        text(detail).size(12).style(styles::muted(p)),
+                        text(name).size(crate::theme::sizes::px(15.0)).color(ink),
+                        text(detail)
+                            .size(crate::theme::sizes::px(12.0))
+                            .style(styles::muted(p)),
                     ]
                     .width(Length::Fill),
                     if selected {
@@ -959,17 +952,17 @@ impl App {
         }
         let footer: Element<'_, Message> = if c.loading {
             text("Looking for devices…")
-                .size(13)
+                .size(crate::theme::sizes::px(13.0))
                 .style(styles::muted(p))
                 .into()
         } else if !c.error.is_empty() {
             text(c.error.clone())
-                .size(13)
+                .size(crate::theme::sizes::px(13.0))
                 .style(styles::error_text(p))
                 .into()
         } else if c.devices.is_empty() {
             text("No other devices. Open Spotify on your phone or speaker and it shows up here.")
-                .size(13)
+                .size(crate::theme::sizes::px(13.0))
                 .style(styles::muted(p))
                 .into()
         } else {
@@ -977,7 +970,9 @@ impl App {
         };
         let popover = container(
             column![
-                text("Play on").size(14).color(p.on_surface_variant),
+                text("Play on")
+                    .size(crate::theme::sizes::px(14.0))
+                    .color(p.on_surface_variant),
                 list,
                 footer,
             ]
@@ -988,18 +983,8 @@ impl App {
         .max_height(480.0 * ease_out(t))
         .clip(true)
         .style(styles::popup(p, 24.0));
-        let bar = self.settings().bar_height as f32;
         let right = if c.remote.is_some() { 170.0 } else { 160.0 };
-        let placed = container(mouse_area(popover).on_press(Message::Nop))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(iced::alignment::Horizontal::Right)
-            .align_y(iced::alignment::Vertical::Bottom)
-            .padding(iced::Padding {
-                right,
-                bottom: bar + 16.0 + 18.0 - 16.0 * (1.0 - t),
-                ..iced::Padding::ZERO
-            });
+        let placed = self.by_bar(mouse_area(popover).on_press(Message::Nop).into(), right, t);
         stack![
             mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
                 .on_press(Message::Connect(Msg::ClosePicker)),
@@ -1049,7 +1034,7 @@ fn tip<'a>(
 ) -> Element<'a, Message> {
     tooltip(
         content,
-        container(text(label).size(12))
+        container(text(label).size(crate::theme::sizes::px(12.0)))
             .padding([4, 8])
             .style(styles::popup(p, 8.0)),
         tooltip::Position::Top,

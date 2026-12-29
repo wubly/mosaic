@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::sizes::row_h;
 
 #[test]
 fn move_item_shifts_neighbours() {
@@ -19,8 +20,8 @@ fn preview_matches_the_final_order() {
 
 #[test]
 fn target_moves_in_whole_rows_and_clamps() {
-    assert_eq!(target_for(2, 6, 100.0, 100.0 + ROW_H * 1.4), 3);
-    assert_eq!(target_for(2, 6, 100.0, 100.0 - ROW_H * 5.0), 0);
+    assert_eq!(target_for(2, 6, 100.0, 100.0 + row_h() * 1.4), 3);
+    assert_eq!(target_for(2, 6, 100.0, 100.0 - row_h() * 5.0), 0);
     assert_eq!(target_for(2, 6, 100.0, 9999.0), 5);
     assert_eq!(target_for(0, 1, 0.0, 500.0), 0);
 }

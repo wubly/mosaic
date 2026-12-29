@@ -1,6 +1,7 @@
 //! Port of `Onboarding.js`, its steps and `MosaicArt.js`.
 
-use iced::widget::{button, column, container, row, text, text_input, Space};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, row, text_input, Space};
 use iced::{Alignment, Color, Element, Length, Task};
 use mosaic_core::model::Track;
 
@@ -231,7 +232,7 @@ impl App {
             };
             container(inner)
                 .center(96)
-                .style(styles::fill(color, 26.0))
+                .style(styles::fill(color, p.look.radius * 26.0))
                 .into()
         };
         let grid = column((0..3).map(|r| row((0..3).map(|c| tile(r * 3 + c))).spacing(12).into()))
@@ -255,7 +256,9 @@ impl App {
                 button(
                     row![
                         icon(Icon::ArrowBack, 18.0).color(p.primary),
-                        text("Back").size(14).color(p.primary)
+                        text("Back")
+                            .size(crate::theme::sizes::px(14.0))
+                            .color(p.primary)
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
@@ -268,7 +271,7 @@ impl App {
         }
         r = r.push(Space::new().width(Length::Fill));
         let label = row![
-            text(next_label.to_string()).size(14),
+            text(next_label.to_string()).size(crate::theme::sizes::px(14.0)),
             icon(Icon::ArrowForward, 18.0)
         ]
         .spacing(8)
@@ -304,34 +307,49 @@ impl App {
             .on_submit(on_submit)
             .size(size)
             .padding([14, 16])
-            .style(move |_, status| iced::widget::text_input::Style {
-                background: Color::TRANSPARENT.into(),
-                border: iced::Border {
-                    color: if matches!(status, iced::widget::text_input::Status::Focused { .. }) {
-                        p.primary
-                    } else {
-                        p.outline
-                    },
-                    width: if matches!(status, iced::widget::text_input::Status::Focused { .. }) {
-                        2.0
-                    } else {
-                        1.0
-                    },
-                    radius: 12.0.into(),
-                },
-                icon: p.on_surface_variant,
-                placeholder: crate::theme::alpha(p.on_surface_variant, 0.6),
-                value: p.on_surface,
-                selection: crate::theme::alpha(p.primary, 0.35),
+            .style(move |_, status| {
+                p.look
+                    .controls
+                    .input
+                    .apply(iced::widget::text_input::Style {
+                        background: Color::TRANSPARENT.into(),
+                        border: iced::Border {
+                            color: if matches!(
+                                status,
+                                iced::widget::text_input::Status::Focused { .. }
+                            ) {
+                                p.primary
+                            } else {
+                                p.outline
+                            },
+                            width: if matches!(
+                                status,
+                                iced::widget::text_input::Status::Focused { .. }
+                            ) {
+                                2.0
+                            } else {
+                                1.0
+                            },
+                            radius: (p.look.radius * 12.0).into(),
+                        },
+                        icon: p.on_surface_variant,
+                        placeholder: crate::theme::alpha(p.on_surface_variant, 0.6),
+                        value: p.on_surface,
+                        selection: crate::theme::alpha(p.primary, 0.35),
+                    })
             })
             .into()
     }
 
     pub(crate) fn onboarding_view(&self, o: &State, p: Palette) -> Element<'_, Message> {
-        let h1 = |s: &str| text(s.to_string()).size(38).line_height(iced::Pixels(46.0));
+        let h1 = |s: &str| {
+            text(s.to_string())
+                .size(crate::theme::sizes::px(38.0))
+                .line_height(iced::Pixels(46.0))
+        };
         let sub = |s: &str| {
             text(s.to_string())
-                .size(16)
+                .size(crate::theme::sizes::px(16.0))
                 .line_height(iced::Pixels(24.0))
                 .color(p.on_surface_variant)
         };
@@ -361,7 +379,7 @@ impl App {
                     container(
                         row![
                             icon(Icon::Folder, 16.0).color(p.on_surface_variant),
-                            text(base_name(f).to_string()).size(14).color(p.on_surface_variant),
+                            text(base_name(f).to_string()).size(crate::theme::sizes::px(14.0)).color(p.on_surface_variant),
                             icon_button(Icon::Close, "Remove", p, Message::Onboarding(Msg::RemoveFolder(i))),
                         ]
                         .spacing(6)
@@ -369,7 +387,7 @@ impl App {
                     )
                     .padding(iced::Padding { top: 0.0, right: 2.0, bottom: 0.0, left: 12.0 })
                     .style(move |_| container::Style {
-                        border: iced::Border { color: p.outline_variant, width: 1.0, radius: 8.0.into() },
+                        border: iced::Border { color: p.outline_variant, width: 1.0, radius: (p.look.radius * 8.0).into() },
                         ..container::Style::default()
                     })
                     .into()
@@ -391,7 +409,7 @@ impl App {
             3 => {
                 let imp = &self.ui.import;
                 let busy = matches!(imp.step, ImportStep::Fetching | ImportStep::Matching);
-                let go = button(container(text(if imp.step == ImportStep::Fetching { "Reading…" } else { "Import" }).size(14)).center_y(Length::Fill))
+                let go = button(container(text(if imp.step == ImportStep::Fetching { "Reading…" } else { "Import" }).size(crate::theme::sizes::px(14.0))).center_y(Length::Fill))
                     .height(40)
                     .padding([0, 20])
                     .style(styles::tonal(p))
@@ -399,36 +417,36 @@ impl App {
                 let input = text_input("https://open.spotify.com/playlist/…", &imp.url)
                     .on_input_maybe((!busy).then_some(|u| Message::Import(super::import::Msg::Url(u))))
                     .on_submit(Message::Import(super::import::Msg::Start))
-                    .size(16)
+                    .size(crate::theme::sizes::px(16.0))
                     .padding([14, 16])
-                    .style(move |_, _| iced::widget::text_input::Style {
+                    .style(move |_, _| p.look.controls.input.apply(iced::widget::text_input::Style {
                         background: Color::TRANSPARENT.into(),
                         border: iced::Border { color: p.outline, width: 1.0, radius: 0.0.into() },
                         icon: p.on_surface_variant,
                         placeholder: crate::theme::alpha(p.on_surface_variant, 0.6),
                         value: p.on_surface,
                         selection: crate::theme::alpha(p.primary, 0.35),
-                    });
+                    }));
                 let mut status = column![].spacing(10);
                 if imp.step == ImportStep::Matching {
                     let total = imp.results.len();
                     let done = imp.done();
                     status = status
-                        .push(text(format!("Finding “{}” on SoundCloud… {done} / {total}", imp.data.as_ref().map(|d| d.name.clone()).unwrap_or_default())).size(14).color(p.on_surface_variant))
+                        .push(text(format!("Finding “{}” on SoundCloud… {done} / {total}", imp.data.as_ref().map(|d| d.name.clone()).unwrap_or_default())).size(crate::theme::sizes::px(14.0)).color(p.on_surface_variant))
                         .push(
-                            container(container(Space::new().width(Length::FillPortion((done * 1000).checked_div(total).map_or(1, |v| v as u16 + 1))).height(6)).style(styles::fill(p.primary, 3.0)))
+                            container(container(Space::new().width(Length::FillPortion((done * 1000).checked_div(total).map_or(1, |v| v as u16 + 1))).height(6)).style(styles::fill(p.primary, p.look.radius * 3.0)))
                                 .width(Length::Fill)
-                                .style(styles::fill(p.outline_variant, 3.0)),
+                                .style(styles::fill(p.outline_variant, p.look.radius * 3.0)),
                         );
                 }
                 if imp.step == ImportStep::Input && !imp.error.is_empty() {
-                    status = status.push(text(imp.error.clone()).size(14).color(p.error));
+                    status = status.push(text(imp.error.clone()).size(crate::theme::sizes::px(14.0)).color(p.error));
                 }
                 let chips = iced::widget::Row::with_children(o.imports.iter().enumerate().map(|(i, im)| {
                     container(
                         row![
                             icon(Icon::PlaylistPlay, 18.0).color(p.on_surface_variant),
-                            text(format!("{} · {}/{}", im.name, im.tracks.len(), im.total)).size(14).color(p.on_surface_variant),
+                            text(format!("{} · {}/{}", im.name, im.tracks.len(), im.total)).size(crate::theme::sizes::px(14.0)).color(p.on_surface_variant),
                             icon_button(Icon::Close, "Remove", p, Message::Onboarding(Msg::RemoveImport(i))),
                         ]
                         .spacing(6)
@@ -436,7 +454,7 @@ impl App {
                     )
                     .padding(iced::Padding { top: 0.0, right: 2.0, bottom: 0.0, left: 12.0 })
                     .style(move |_| container::Style {
-                        border: iced::Border { color: p.outline_variant, width: 1.0, radius: 8.0.into() },
+                        border: iced::Border { color: p.outline_variant, width: 1.0, radius: (p.look.radius * 8.0).into() },
                         ..container::Style::default()
                     })
                     .into()
@@ -460,7 +478,7 @@ impl App {
                 let opt = |title: &str, hint: &str, on: bool, msg: Message| {
                     container(
                         row![
-                            column![text(title.to_string()).size(16), text(hint.to_string()).size(13).color(p.on_surface_variant)].spacing(2).width(Length::Fill),
+                            column![text(title.to_string()).size(crate::theme::sizes::px(16.0)), text(hint.to_string()).size(crate::theme::sizes::px(13.0)).color(p.on_surface_variant)].spacing(2).width(Length::Fill),
                             switch(on, p, msg),
                         ]
                         .spacing(24)
@@ -479,7 +497,7 @@ impl App {
                     Space::new().height(Length::Fill),
                     container(
                         row![
-                            button(row![icon(Icon::ArrowBack, 18.0).color(p.primary), text("Back").size(14).color(p.primary)].spacing(8).align_y(Alignment::Center))
+                            button(row![icon(Icon::ArrowBack, 18.0).color(p.primary), text("Back").size(crate::theme::sizes::px(14.0)).color(p.primary)].spacing(8).align_y(Alignment::Center))
                                 .height(40)
                                 .padding([0, 12])
                                 .style(styles::ghost(p))
@@ -504,14 +522,14 @@ impl App {
                     } else {
                         p.outline_variant
                     },
-                    2.0,
+                    p.look.radius * 2.0,
                 ))
                 .into()
         }))
         .spacing(8);
         let column = column![
             text(format!("{:02} / {:02}", o.step + 1, STEPS))
-                .size(13)
+                .size(crate::theme::sizes::px(13.0))
                 .color(p.on_surface_variant),
             container(step).height(Length::Fill).padding(iced::Padding {
                 top: 40.0,

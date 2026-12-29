@@ -1,7 +1,8 @@
 //! The Spotify section: home, Liked Songs, playlist, artist and album pages, plus the calls that
 //! keep Spotify's library in step (likes, saves, follows, adding to playlists).
 
-use iced::widget::{button, column, container, row, scrollable, text, Space};
+use crate::theme::text::text;
+use iced::widget::{button, column, container, row, scrollable, Space};
 use iced::{Alignment, Element, Length, Task};
 use mosaic_core::model::{Source, Store, Track};
 use mosaic_services::spotify::auth::Status;
@@ -787,20 +788,24 @@ impl App {
                 .style(styles::bare(p))
                 .on_press(msg.clone()),
             button(
-                container(text(title).size(14).wrapping(text::Wrapping::None))
-                    .height(40)
-                    .padding(iced::Padding {
-                        top: 12.0,
-                        ..iced::Padding::ZERO
-                    })
-                    .clip(true)
+                container(
+                    text(title)
+                        .size(crate::theme::sizes::px(14.0))
+                        .wrapping(text::Wrapping::None)
+                )
+                .height(40)
+                .padding(iced::Padding {
+                    top: 12.0,
+                    ..iced::Padding::ZERO
+                })
+                .clip(true)
             )
             .padding(0)
             .style(styles::bare(p))
             .on_press(msg),
             container(
                 text(sub)
-                    .size(12)
+                    .size(crate::theme::sizes::px(12.0))
                     .color(p.on_surface_variant)
                     .wrapping(text::Wrapping::None)
             )
@@ -916,13 +921,13 @@ impl App {
             button(
                 container(icon(Icon::Favorite, 56.0).color(p.on_primary_container))
                     .center(148)
-                    .style(styles::fill(p.primary_container, 16.0))
+                    .style(styles::fill(p.primary_container, p.look.radius * 16.0))
             )
             .padding(0)
             .style(styles::bare(p))
             .on_press(go.clone()),
             button(
-                container(text("Liked Songs").size(14))
+                container(text("Liked Songs").size(crate::theme::sizes::px(14.0)))
                     .height(40)
                     .padding(iced::Padding {
                         top: 12.0,
@@ -933,7 +938,7 @@ impl App {
             .style(styles::bare(p))
             .on_press(go),
             text(format!("Playlist · {}", songs(total)))
-                .size(12)
+                .size(crate::theme::sizes::px(12.0))
                 .color(p.on_surface_variant),
         ]
         .spacing(2)
@@ -1006,9 +1011,12 @@ impl App {
             actions = actions.push(
                 button(
                     container(
-                        row![glyph, text(if saved { on } else { off }).size(14)]
-                            .spacing(8)
-                            .align_y(Alignment::Center),
+                        row![
+                            glyph,
+                            text(if saved { on } else { off }).size(crate::theme::sizes::px(14.0))
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center),
                     )
                     .center_y(Length::Fill),
                 )
@@ -1019,20 +1027,30 @@ impl App {
             );
         }
         let mut info = column![
-            text(eyebrow).size(14).color(p.on_surface_variant),
-            text(title).size(32),
+            text(eyebrow)
+                .size(crate::theme::sizes::px(14.0))
+                .color(p.on_surface_variant),
+            text(title).size(crate::theme::sizes::px(32.0)),
         ]
         .spacing(4)
         .width(Length::Fill);
         if !description.is_empty() {
             info = info.push(
-                container(text(description).size(14).color(p.on_surface_variant))
-                    .max_height(40)
-                    .clip(true),
+                container(
+                    text(description)
+                        .size(crate::theme::sizes::px(14.0))
+                        .color(p.on_surface_variant),
+                )
+                .max_height(40)
+                .clip(true),
             );
         }
         info = info
-            .push(text(meta).size(14).color(p.on_surface_variant))
+            .push(
+                text(meta)
+                    .size(crate::theme::sizes::px(14.0))
+                    .color(p.on_surface_variant),
+            )
             .push(container(actions.wrap()).padding(iced::Padding {
                 top: 16.0,
                 ..iced::Padding::ZERO
@@ -1048,7 +1066,7 @@ impl App {
         container(
             row![
                 text("Reconnect Spotify so Mosaic can like songs, save albums, follow artists and edit playlists.")
-                    .size(14)
+                    .size(crate::theme::sizes::px(14.0))
                     .width(Length::Fill),
                 tonal_button(
                     if self.ui.spotify.connecting {
@@ -1066,7 +1084,7 @@ impl App {
         )
         .padding([12, 16])
         .width(Length::Fill)
-        .style(styles::fill(p.surface_container_high, 16.0))
+        .style(styles::boxed(p, p.surface_container_high, 16.0))
         .into()
     }
 
@@ -1089,13 +1107,16 @@ impl App {
     pub(crate) fn spotify_view(&self, p: Palette) -> Element<'_, Message> {
         let s = &self.ui.spotify;
         let h3 = |t: &str| {
-            container(text(t.to_string()).size(16).color(p.on_surface_variant)).padding(
-                iced::Padding {
-                    top: 32.0,
-                    bottom: 16.0,
-                    ..iced::Padding::ZERO
-                },
+            container(
+                text(t.to_string())
+                    .size(crate::theme::sizes::px(16.0))
+                    .color(p.on_surface_variant),
             )
+            .padding(iced::Padding {
+                top: 32.0,
+                bottom: 16.0,
+                ..iced::Padding::ZERO
+            })
         };
         let mut body = column![];
         if s.stack.len() > 1 {
@@ -1124,7 +1145,7 @@ impl App {
             }
             Some((_, Err(e))) => {
                 body = body.push(
-                    container(text(e.clone()).size(14))
+                    container(text(e.clone()).size(crate::theme::sizes::px(14.0)))
                         .padding([12, 16])
                         .width(Length::Fill)
                         .style(styles::error_box(p)),
@@ -1172,7 +1193,7 @@ impl App {
             Some((_, Ok(Page::Liked(list)))) => {
                 let cover = container(icon(Icon::Favorite, 72.0).color(p.on_primary_container))
                     .center(168)
-                    .style(styles::fill(p.primary_container, 20.0))
+                    .style(styles::fill(p.primary_container, p.look.radius * 20.0))
                     .into();
                 body = body.push(self.sp_head(
                     cover,

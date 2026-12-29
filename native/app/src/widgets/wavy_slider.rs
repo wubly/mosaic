@@ -10,10 +10,9 @@ use iced::mouse::{self, Cursor};
 use iced::widget::canvas::{self, stroke, Action, Canvas, Frame, Geometry, Path, Stroke};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme};
 
+use crate::theme::controls::{Slider, Thumb};
 use crate::theme::Palette;
 
-pub const WAVELENGTH: f32 = 28.0;
-pub const AMPLITUDE: f32 = 3.5;
 pub const HEIGHT: f32 = 28.0;
 const GAP: f32 = 7.0;
 const MID: f32 = HEIGHT / 2.0;
@@ -82,17 +81,27 @@ fn fraction_at(bounds: Rectangle, x: f32) -> f32 {
 }
 
 impl<Message> WavySlider<'_, Message> {
+    /// The theme's slider, within what fits the canvas.
+    fn style(&self) -> Slider {
+        let mut s = self.palette.look.controls.slider;
+        s.thickness = s.thickness.clamp(1.0, 16.0);
+        s.wave = s.wave.clamp(0.0, MID - s.thickness / 2.0);
+        s.wavelength = s.wavelength.clamp(8.0, 200.0);
+        s
+    }
+
     /// Fraction and wave scroll at `now`.
     fn at(&self, now: Option<Instant>) -> (f32, f32) {
         match (self.motion, now) {
             (Some(m), Some(now)) => {
                 let since = now.saturating_duration_since(m.at).as_secs_f32().min(0.5);
-                let phase = now.saturating_duration_since(m.epoch).as_secs_f32() * WAVELENGTH;
+                let phase =
+                    now.saturating_duration_since(m.epoch).as_secs_f32() * self.style().wavelength;
                 ((self.fraction + m.rate * since).min(1.0), phase)
             }
             (Some(m), None) => (
                 self.fraction,
-                m.at.saturating_duration_since(m.epoch).as_secs_f32() * WAVELENGTH,
+                m.at.saturating_duration_since(m.epoch).as_secs_f32() * self.style().wavelength,
             ),
             _ => (self.fraction, 0.0),
         }
@@ -146,33 +155,51 @@ impl<Message> canvas::Program<Message> for WavySlider<'_, Message> {
         let w = bounds.width;
         let (fraction, phase) = self.at(state.now);
         let x = fraction * w;
-        let active_end = (x - GAP).max(0.0);
-        let rest_start = (x + GAP).min(w);
+        let style = self.style();
+        // The line breaks around the thumb; with none, the two halves meet.
+        let gap = if style.thumb == Thumb::None { 0.0 } else { GAP };
+        let active_end = (x - gap).max(0.0);
+        let rest_start = (x + gap).min(w);
+        let active = style.color.unwrap_or(self.palette.primary);
         let line = |color: Color| {
             Stroke::default()
-                .with_width(4.0)
+                .with_width(style.thickness)
                 .with_color(color)
                 .with_line_cap(stroke::LineCap::Round)
         };
 
         if rest_start < w {
             let rest = Path::line(Point::new(rest_start, MID), Point::new(w, MID));
-            frame.stroke(&rest, line(self.palette.outline_variant));
+            let color = style.track_color.unwrap_or(self.palette.outline_variant);
+            frame.stroke(&rest, line(color));
         }
         if active_end > 0.0 {
             // Built only up to `active_end`: canvas clipping is unreliable on some backends.
             frame.stroke(
-                &wave(active_end, self.amplitude, phase),
-                line(self.palette.primary),
+                &wave(active_end, self.amplitude, phase, &style),
+                line(active),
             );
         }
-        let thumb_w = if state.held { 3.0 } else { 4.0 };
-        let thumb = Path::rounded_rectangle(
-            Point::new(x - 2.0, 3.0),
-            Size::new(thumb_w, HEIGHT - 6.0),
-            2.0.into(),
-        );
-        frame.fill(&thumb, self.palette.primary);
+        let shrink = if state.held { 1.0 } else { 0.0 };
+        match style.thumb {
+            Thumb::Pill => {
+                let height = style.thumb_size.unwrap_or(HEIGHT - 6.0).clamp(4.0, HEIGHT);
+                let thumb = Path::rounded_rectangle(
+                    Point::new(x - 2.0, MID - height / 2.0),
+                    Size::new(4.0 - shrink, height),
+                    (2.0 * self.palette.look.radius.min(1.0)).into(),
+                );
+                frame.fill(&thumb, active);
+            }
+            Thumb::Round => {
+                let size = style.thumb_size.unwrap_or(14.0).clamp(4.0, HEIGHT);
+                frame.fill(
+                    &Path::circle(Point::new(x, MID), (size - shrink) / 2.0),
+                    active,
+                );
+            }
+            Thumb::None => {}
+        }
         vec![frame.into_geometry()]
     }
 
@@ -192,9 +219,9 @@ impl<Message> canvas::Program<Message> for WavySlider<'_, Message> {
 
 /// The wave from x = 0 to `end`, centred on `MID`, scrolled left by `phase` and
 /// flattened by `amplitude`. Sampled as a polyline so it stops exactly at `end`.
-fn wave(end: f32, amplitude: f32, phase: f32) -> Path {
-    let k = amplitude.clamp(0.0, 1.0) * AMPLITUDE;
-    let y = |x: f32| MID - k * (std::f32::consts::TAU * (x + phase) / WAVELENGTH).sin();
+fn wave(end: f32, amplitude: f32, phase: f32, style: &Slider) -> Path {
+    let k = amplitude.clamp(0.0, 1.0) * style.wave;
+    let y = |x: f32| MID - k * (std::f32::consts::TAU * (x + phase) / style.wavelength).sin();
     let steps = (end / 2.0).ceil().max(1.0) as i32;
     Path::new(|p| {
         p.move_to(Point::new(0.0, y(0.0)));

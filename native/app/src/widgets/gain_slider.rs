@@ -94,7 +94,12 @@ impl<Message: Clone> canvas::Program<Message> for Gain<'_, Message> {
         let mut frame = Frame::new(renderer, bounds.size());
         let p = &self.palette;
         let cx = W / 2.0;
-        let accent = if self.enabled { p.primary } else { p.outline };
+        let theme = p.look.controls.slider;
+        let accent = if self.enabled {
+            theme.color.unwrap_or(p.primary)
+        } else {
+            p.outline
+        };
         let percent = (self.value + 12.0) / 24.0;
         let handle_y = (1.0 - percent) * (H - HANDLE) + HANDLE / 2.0;
 
@@ -103,7 +108,10 @@ impl<Message: Clone> canvas::Program<Message> for Gain<'_, Message> {
             Size::new(TRACK, H),
             3.0.into(),
         );
-        frame.fill(&track, p.surface_container_highest);
+        frame.fill(
+            &track,
+            theme.track_color.unwrap_or(p.surface_container_highest),
+        );
         let mid = Path::rectangle(Point::new(cx - TRACK, H / 2.0), Size::new(TRACK * 2.0, 1.0));
         frame.fill(&mid, p.outline_variant);
 
